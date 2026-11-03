@@ -33,7 +33,8 @@ mock-hub/
 ```
 
 ```bash
- cd mock-hub
+git clone https://github.com/onzelf/Frontend_mockup.git
+cd Frontend_mockup/mock-hub
 ```
 
 The **old dashboard in this kit does not require WebCrypto or `holderCrypto.js`**. Do not add that module or replace the included dashboard with a different frontend revision. The `frontend/` tree must contain all files imported by its own source.
