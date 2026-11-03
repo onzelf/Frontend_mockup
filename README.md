@@ -1,1 +1,127 @@
-# Frontend_mockup
+# OpenHealth frontend development kit
+
+## Purpose
+
+This repo is a **portable, independent, all-in-one development kit**. It contains the standalone mock Hub and the **old OpenHealth dashboard** used as a reference client. The frontend engineer **must first build and run the included old dashboard** and validate it against the mock Hub. Only then should they develop a replacement dashboard.
+
+The kit builds its Docker images from the source files in this directory. It does **not** require an existing `fcac/frontend:local` image, an OpenHealth checkout, the `fc` Docker network, AWS, Flower, issuers, Redis, or a real Hub. Docker must be installed; downloading standard base images and application dependencies during the initial build may require Internet access.
+
+This mock simulates behavior; KYO approvals, envelopes, ECTs, model training, metrics, and admission decisions are not genuine security or ML operations.
+
+## 1. Extract and identify the working directory
+
+Open a terminal **inside the`mock-hub/` directory**, where `compose.yaml` is located. **Every `docker-compose` command below must be executed from that directory.** Do not run these commands from `frontend/` or from a separate OpenHealth deployment.
+
+
+The tree structure is as follows:
+
+```text
+mock-hub/
+├── FRONTEND-CONTRACT.md
+├── mock_hub.py
+├── Dockerfile                  # builds the Python mock Hub
+├── compose.yaml               # builds and starts both services
+├── nginx-mock.conf            # proxies /api/ to the mock Hub
+└── frontend/
+    ├── Dockerfile              # builds the included old dashboard
+    ├── package.json
+    ├── package-lock.json
+    ├── index.html
+    ├── vite.config.js
+    ├── src/                    # complete old-dashboard source
+    └── ...                     # its other local assets and files
+```
+
+```bash
+ cd mock-hub
+```
+
+The **old dashboard in this kit does not require WebCrypto or `holderCrypto.js`**. Do not add that module or replace the included dashboard with a different frontend revision. The `frontend/` tree must contain all files imported by its own source.
+
+## 2. Mandatory first test — build and run the OLD dashboard
+
+Prerequisites are Docker Engine and **`docker-compose`**. Ensure host port **8083** is available.
+
+From `mock-hub/`, run:
+
+```sh
+docker-compose build --no-cache
+docker-compose up -d
+docker-compose ps
+```
+
+The build must produce both services:
+
+- **`mock-hub`** — Python API simulator, accessible to the dashboard as `http://mock-hub:18080` on an isolated Compose network.
+- **`mock-frontend`** — the included old React dashboard built from `./frontend/`, served by Nginx on host port **8083**.
+
+Open **http://localhost:8083/**. This must display the **OLD dashboard**, not a new or independently developed frontend.
+
+Verify that its Nginx proxy connects to the mock Hub:
+
+```sh
+curl -fsS http://localhost:8083/api/experiments/local-pathmnist-ab-001/status
+curl -fsS http://localhost:8083/api/administration/boundary
+```
+
+Both should return JSON. The active `/api/` proxy must forward to `http://mock-hub:18080/` (configured in `nginx-mock.conf`, mounted at `/etc/nginx/conf.d/default.conf` by Compose). The real Hub and existing OpenHealth containers are **not** involved.
+
+## 3. Mandatory reference-dashboard acceptance test
+
+In the **old dashboard on port 8083**:
+
+1. **KYO** — Begin the ceremony. Enter any six-digit code for Hospital A and approve, then enter a six-digit code for Hospital B and approve. Confirm an envelope such as `mock-envelope-001` is created.
+2. **Envelope** — Select that envelope. Confirm **Bound = Yes**.
+3. **Holders and ECT** — The relevant holder identities are Audrey, Bob, Charlie, and Hal, with scenario-appropriate visibility. Hospital organization identifiers (`hospital-a`, `hospital-b`) must not appear as duplicate people. Mint simulated ECTs for Audrey and Bob.
+4. **A+B training** — Choose the A+B baseline, initialize training, and start it. Verify progress to `completed` and the appearance of metrics and events. Flower client registration is simulated independently of holder ECT minting.
+5. **Mode 1A** — If this scenario is tested, Hospital C is an additional simulated **training client**, not another KYO issuer.
+6. **Inference** — Check the holder selection and request path as far as supported by the included old dashboard. Record any limitation rather than claiming that the complete browser inference flow has passed.
+
+**Scope of verification.** KYO, envelope creation, ECT minting, and simulated training were exercised with the reference dashboard during preparation of the kit. The mock API's inference decisions can be tested independently. Do not infer genuine cryptographic validity or successful browser-side inference solely from API-level ALLOW/DENY results. The old dashboard is a reference and is not the replacement deliverable.
+
+If the services fail, inspect:
+
+```sh
+docker-compose logs --tail=100 mock-hub mock-frontend
+```
+
+## 4. Only after the old dashboard passes — develop the NEW frontend
+
+Use `FRONTEND-CONTRACT.md` as the API specification. The new frontend should send requests to same-origin `/api/...` paths. It can use the packaged mock Hub without access to the real OpenHealth system.
+
+For local development without Docker, from `mock-hub/` start:
+
+```sh
+python3 mock_hub.py
+```
+
+By default it listens on `127.0.0.1:18080`. In the **new project's** `vite.config.js`, add the following proxy configuration (merge it into the project's existing Vite configuration as needed):
+
+```js
+server: {
+  port: 5173,
+  proxy: {
+    '/api': {
+      target: 'http://127.0.0.1:18080',
+      changeOrigin: true,
+      rewrite: (path) => path.replace(/^\/api(?=\/|$)/, ''),
+    },
+  },
+},
+```
+
+Use `VITE_RUN_ID=local-pathmnist-ab-001` for the mock experiment. The standalone Python process is an **alternative** to the Docker mock service, not an additional requirement for the old-dashboard test. Simulated ECTs are not real credentials; do not transfer mock shortcuts into production security code.
+
+## 5. Stop the kit
+
+From the same `mock-hub/` directory:
+
+```sh
+docker-compose down
+```
+
+This removes only the kit's Compose containers and network, not the existing OpenHealth deployment.
+
+## Distribution check
+
+Extract it into a fresh directory and repeat **Section 2** from that extraction. A successful run must build both images from the extracted sources and display the old dashboard at `http://localhost:8083/` without relying on any preexisting OpenHealth images or files outside the archive.
