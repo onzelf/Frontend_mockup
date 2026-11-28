@@ -184,20 +184,54 @@ HAL_MAX_TOKENS=512
 Start the same Compose services with `docker compose up --build -d`.
 Never place the key in frontend source or commit the local .env.
 
-For Bedrock, first authenticate on the host with your existing SSO
-profile, then use the *optional override* which mounts the AWS CLI
-configuration read-only. No additional service is created:
+For Bedrock, first authenticate on the **Ubuntu host** with the existing
+AWS SSO profile and verify the expected account/assumed role:
 
 ```bash
 aws sso login --profile sandbox-18
-HAL_MODEL_PROVIDER=bedrock AWS_PROFILE=sandbox-18 \
-  LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
-  docker compose -f compose.yaml -f compose.bedrock.yaml up --build -d
+aws sts get-caller-identity --profile sandbox-18
 ```
 
-Use the same two compose files to stop the stack. The default Bedrock
-model is `openai.gpt-oss-120b-1:0` in `eu-west-2`. Set
-`BEDROCK_MODEL`/`AWS_REGION` if needed.
+Then use the optional Compose override which mounts `~/.aws`
+read-only; no additional service is created. The host UID allows
+reading owner-protected SSO cache files, while group 65534 can access
+the mock state volume:
+
+```bash
+AWS_PROFILE=sandbox-18 LOCAL_UID="$(id -u)" \
+  docker compose -f compose.yaml -f compose.bedrock.yaml up -d --build --force-recreate mock-hub
+```
+
+The default Bedrock model is `openai.gpt-oss-120b-1:0` in `eu-west-2`;
+confirm that your AWS account has permission in that region and override
+`BEDROCK_MODEL`/`AWS_REGION` if needed. The override does not inject an
+OpenAI API key into the Bedrock-only container. Do not commit credentials.
+
+### Persistence across provider changes
+
+The mock stores **simulated** KYO, envelope, ECT, training state and
+a bounded event trail in the Docker named volume `mock-hub-state`.
+This is not real cryptographic evidence. State is written atomically,
+and a corrupt or mismatched state causes startup to fail rather than
+silently recreating authorisations. A running simulated training
+sequence resumes from its wall-clock start time.
+
+The first deployment of this persistence feature **cannot import
+pre-existing in-memory state** from the old container. Complete the
+mock KYO/training once after updating the branch. Subsequent
+`docker compose up -d --force-recreate mock-hub` and provider switches
+preserve the selected envelope and ready mock ECTs. Avoid
+`docker compose down -v`, which intentionally deletes the volume.
+
+Run the live restart test with:
+
+```bash
+python3 tests/smoke_mode1b_http.py
+```
+
+This command resets the mock KYO ceremony, then restarts `mock-hub`
+and verifies that the simulated governance context survives. It is a
+destructive **mock-only** test, not a read-only inspection.
 
 ### Mode 1B contract and limitations
 
