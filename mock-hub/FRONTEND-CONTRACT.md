@@ -68,3 +68,27 @@ a run id mismatch, 409 a precondition not met (re-read status and show the detai
 4. The start button recomputes `can_start` instead of reading it.
 5. Identity is a name the user picks, sent in the body. No login or token; L1-C needs one.
 6. The tissue list and the hospital ids are hard-coded; the hub has `/predictions/ab/options`.
+
+## Experimental Mode 1B contract (governed-planning branch only)
+
+The simulator extends `POST /mode1b/agent/request`. Existing KYO, ECT,
+training and non-agent inference endpoints are unchanged.
+
+- `source_admission` expresses the requester's independent source authority.
+- `hal_inference.admission` is a separate simulated Hal execution decision.
+- `unbind_admission` authorises constructing the limited derivative V→W.
+- `release_admission` independently authorises consumption of exact W.
+- `representation` is `source` or `derivative` for the primary result.
+- `governed_derivative` is present **only after W-release ALLOW**, even if
+  the primary `representation` is `source`.
+- `governed_derivative.consequential_plan` contains a Hub-vetted assessment,
+  at most two admissible follow-up suggestions, and `advisory_only: true`.
+- `governed_value_id` and `planning_diagnostics` are omitted when the W
+  consumption decision is DENY. The dashboard must not render an unadmitted plan.
+- All decisions, ECTs, source images and identities in this kit are mock data;
+  `fixture_type: synthetic_nonclinical` means no recorded PathMNIST or genuine
+  diagnosis is being presented.
+
+The Hub controls admitted release. The LLM returns plan **codes** only;
+never arbitrary release text, source data or institutional permissions.
+The model is not an authority controller and does not issue any ALLOW/DENY.
