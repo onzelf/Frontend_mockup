@@ -157,6 +157,43 @@ class GovernedMode1B(unittest.TestCase):
                 self.assertNotIn("by Bob", recommendation)
                 self.assertNotIn("by Audrey", recommendation)
 
+    def test_predefined_caption_follows_separate_hal_evidence_scope(self):
+        captures = []
+        def inspect(context):
+            captures.append(context.copy())
+            return {"steps": ["verify_aggregate_consistency"]}, {
+                "provider": "test", "status": "completed"
+            }
+
+        # Independently enabled *mock* Hal source-caption entitlement.
+        _, source, _ = simulate_request(
+            request("Audrey", MUCUS), environment(), model_fn=inspect)
+        self.assertEqual(captures[-1]["evidence_representation"], "source_caption")
+        self.assertIn("mucin-like", captures[-1]["evidence_caption"])
+        self.assertEqual(source["governed_derivative"]["caption_scope"], "source_caption")
+
+        # Audrey has source access but Hal's independent entitlement is absent.
+        _, limited, _ = simulate_request(
+            request("Audrey", MUCUS), environment(), model_fn=inspect,
+            hal_source_caption_rights=set())
+        self.assertEqual(captures[-1]["evidence_representation"],
+                         "lossy_derivative_caption")
+        self.assertNotIn("mucin-like", captures[-1]["evidence_caption"])
+        self.assertNotIn("mucin-like", json.dumps(limited))
+        self.assertIn("downsampled", captures[-1]["evidence_caption"])
+
+        # Even an enabled Hal source-caption entitlement does not override
+        # the requester's denial in this mock.
+        _, denied, _ = simulate_request(
+            request("Audrey", CANCER), environment(), model_fn=inspect)
+        self.assertEqual(captures[-1]["evidence_representation"],
+                         "lossy_derivative_caption")
+        self.assertNotIn("crowded irregular epithelial", json.dumps(denied))
+        self.assertNotIn("image_b64", json.dumps(captures[-1]))
+        self.assertIn("predefined_synthetic", captures[-1]["caption_origin"])
+        self.assertEqual(denied["governed_derivative"]["caption_scope"],
+                         "lossy_derivative_caption")
+
     def test_model_failure_is_non_disclosing(self):
         def broken(_):
             raise RuntimeError("PRIVATE_CONTEXT_WOULD_LEAK")
