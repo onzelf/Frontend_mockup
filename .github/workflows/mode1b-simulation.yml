@@ -1,0 +1,30 @@
+name: Mode 1B governed mock simulation
+
+on:
+  push:
+    branches: [mode1b-governed-planning-sim]
+  pull_request:
+    paths:
+      - 'mock-hub/**'
+      - '.github/workflows/mode1b-simulation.yml'
+
+jobs:
+  mock-governance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run offline disclosure and binding tests
+        run: python -m unittest discover -s mock-hub/tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mock-hub/frontend/package-lock.json
+      - name: Build unchanged dashboard with Mode 1B planning panel
+        run: |
+          cd mock-hub/frontend
+          npm ci
+          npm run build
