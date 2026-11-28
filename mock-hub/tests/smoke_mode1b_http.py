@@ -5,7 +5,9 @@ Run AFTER "docker compose up -d --build" in mock-hub/.
 Uses only Python's standard library and intentionally no real credentials.
 """
 import json
+import subprocess
 import time
+from pathlib import Path
 import urllib.error
 import urllib.request
 
@@ -93,6 +95,25 @@ def main():
     assert "governed_value_id" not in denied[0]
     print("PASS: live Compose mock, dashboard proxy, V/W source and release separation, "
           "governed plan, Charlie denial, audit non-disclosure")
+    # The mock Hub alone can restart without invalidating KYO, ECT,
+    # simulated training, or the recorded governance evidence.
+    subprocess.run(["docker", "compose", "restart", "mock-hub"],
+                   cwd=Path(__file__).resolve().parents[1], check=True)
+    wait_ready()
+    persisted_status = api("GET", "/experiments/local-pathmnist-ab-001/status")
+    persisted_boundary = api("GET", "/administration/boundary")
+    persisted_events = api("GET", "/experiments/local-pathmnist-ab-001/events?limit=150")["events"]
+    assert persisted_status["status"] == "completed", persisted_status
+    assert persisted_boundary["selected_envelope_id"] == envelope
+    holders = {h["principal"]: h["ect_status"] for h in persisted_boundary["holders"]}
+    assert all(holders[x] == "ready" for x in ("Audrey", "Bob", "Hal")), holders
+    assert any(e.get("event_type") == "mode1b_mock_derivative_release"
+               for e in persisted_events)
+    again = ask("Audrey", "colorectal_adenocarcinoma_epithelium")
+    assert again["released"] is True
+    assert again["representation"] == "derivative"
+    print("PASS: KYO, ECT, model state, audit trail and W release survive Hub restart")
+
 
 
 if __name__ == "__main__":
