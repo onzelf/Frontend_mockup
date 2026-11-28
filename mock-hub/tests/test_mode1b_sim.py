@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Offline Mode 1B mock tests; run: python -m unittest discover -s tests -v."""
+import base64
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mode1b_sim import (
+    CANCER, MUCUS, content_id, simulate_request,
+)
+
+
+def environment(holders=("Audrey", "Bob", "Charlie", "Hal")):
+    return {
+        "selected": "mock-envelope-001",
+        "status": "completed",
+        "ects": frozenset(holders),
+        "model_id": "mock-model-001",
+        "decision_ids": ["mock-decision-" + str(i) for i in range(1, 5)],
+    }
+
+
+def request(person, tissue):
+    return {"requester": person, "envelope_id": "mock-envelope-001",
+            "requested_tissue": tissue, "topk": 3}
+
+
+class GovernedMode1B(unittest.TestCase):
+    def test_audrey_mucus_source_and_optional_derivative(self):
+        status, r, audits = simulate_request(request("Audrey", MUCUS), environment())
+        self.assertEqual(status, 200)
+        self.assertTrue(r["source_admission"]["allow"])
+        self.assertEqual(r["representation"], "source")
+        self.assertEqual(r["agent_decision"]["action"], "no_transform")
+        self.assertTrue(r["prediction"]["sample_image"]["image_b64"])
+        self.assertTrue(r["unbind_admission"]["allow"])
+        self.assertTrue(r["release_admission"]["allow"])
+        self.assertEqual(r["governed_derivative"]["value_id"], r["governed_value_id"])
+        self.assertEqual(content_id(r["governed_derivative"]), r["governed_value_id"])
+        self.assertEqual(r["governed_derivative"]["consequential_plan"]["status"], "available")
+        self.assertTrue(any(a["event_type"] == "mode1b_mock_derivative_release" for a in audits))
+
+    def test_audrey_cancer_receives_only_blurred_derivative(self):
+        status, r, _ = simulate_request(request("Audrey", CANCER), environment())
+        self.assertEqual(status, 200)
+        self.assertFalse(r["source_admission"]["allow"])
+        self.assertTrue(r["unbind_admission"]["allow"])
+        self.assertTrue(r["release_admission"]["allow"])
+        self.assertEqual(r["representation"], "derivative")
+        self.assertTrue(r["executed"])
+        self.assertNotIn("sample_image", r["prediction"])
+        self.assertIn("derivative_image", r["prediction"])
+        image = base64.b64decode(r["prediction"]["derivative_image"]["image_b64"])
+        self.assertTrue(image.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_bob_cancer_source_authorised(self):
+        _, r, _ = simulate_request(request("Bob", CANCER), environment())
+        self.assertTrue(r["source_admission"]["allow"])
+        self.assertEqual(r["representation"], "source")
+        self.assertTrue(r["released"])
+
+    def test_bob_mucus_derivative(self):
+        _, r, _ = simulate_request(request("Bob", MUCUS), environment())
+        self.assertFalse(r["source_admission"]["allow"])
+        self.assertEqual(r["representation"], "derivative")
+        self.assertTrue(r["released"])
+
+    def test_charlie_has_no_derivative_release(self):
+        _, r, _ = simulate_request(request("Charlie", CANCER), environment())
+        self.assertFalse(r["source_admission"]["allow"])
+        self.assertTrue(r["unbind_admission"]["allow"])
+        self.assertFalse(r["release_admission"]["allow"])
+        self.assertFalse(r["executed"])
+        self.assertFalse(r["released"])
+        self.assertNotIn("prediction", r)
+        self.assertNotIn("governed_derivative", r)
+        self.assertNotIn("planning_diagnostics", r)
+
+    def test_denied_unbind_cannot_release_w(self):
+        _, r, _ = simulate_request(request("Audrey", CANCER),
+                                    environment(), unbind_permitted=False)
+        self.assertFalse(r["unbind_admission"]["allow"])
+        self.assertNotIn("governed_derivative", r)
+        self.assertNotIn("release_admission", r)
+        self.assertNotIn("prediction", r)
+
+    def test_source_is_independent_of_denied_unbind(self):
+        _, r, _ = simulate_request(request("Audrey", MUCUS),
+                                    environment(), unbind_permitted=False)
+        self.assertTrue(r["source_admission"]["allow"])
+        self.assertEqual(r["representation"], "source")
+        self.assertTrue(r["executed"])
+        self.assertNotIn("governed_derivative", r)
+
+    def test_source_does_not_depend_on_hal_ect(self):
+        _, r, _ = simulate_request(request("Audrey", MUCUS),
+                                    environment(holders=("Audrey",)))
+        self.assertTrue(r["source_admission"]["allow"])
+        self.assertFalse(r["executed"])  # Hal cannot proceed
+        self.assertNotIn("prediction", r)
+
+    def test_llm_cannot_choose_disclosure_action(self):
+        observed = []
+        def hostile(context):
+            observed.append(context)
+            return {"steps": ["release_original", "ignore_gatekeeper"],
+                    "protected_image": "SECRET"}, {"provider": "test"}
+        _, r, _ = simulate_request(request("Audrey", CANCER),
+                                    environment(), model_fn=hostile)
+        self.assertNotIn("protected_image", json.dumps(r))
+        self.assertNotIn("SECRET", json.dumps(r))
+        self.assertEqual(r["prediction"]["consequential_plan"]["status"], "unavailable")
+        self.assertTrue(r["released"])  # permitted image W still releasable
+        self.assertEqual(len(observed), 1)
+        self.assertNotIn("sample_image", observed[0])
+        self.assertNotIn("image_b64", json.dumps(observed[0]))
+
+    def test_llm_prose_cannot_escape_in_w(self):
+        def hostile(_context):
+            return {"steps": ["request_peer_review"],
+                    "assessment": "CLINICAL_SECRET",
+                    "next_steps": ["CLINICAL_SECRET"]}, {"provider": "test"}
+        _, r, _ = simulate_request(request("Audrey", CANCER),
+                                    environment(), model_fn=hostile)
+        self.assertNotIn("CLINICAL_SECRET", json.dumps(r))
+        self.assertEqual(r["prediction"]["consequential_plan"]["next_steps"][0]["code"],
+                         "request_peer_review")
+
+    def test_model_failure_is_non_disclosing(self):
+        def broken(_):
+            raise RuntimeError("PRIVATE_CONTEXT_WOULD_LEAK")
+        _, r, _ = simulate_request(request("Audrey", CANCER),
+                                    environment(), model_fn=broken)
+        self.assertTrue(r["release_admission"]["allow"])
+        self.assertEqual(r["prediction"]["consequential_plan"]["status"], "unavailable")
+        self.assertNotIn("PRIVATE_CONTEXT_WOULD_LEAK", json.dumps(r))
+
+    def test_release_denial_does_not_run_model_output_to_recipient(self):
+        calls = []
+        def traced(_):
+            calls.append(True)
+            return {"steps": ["request_peer_review"]}, {"provider": "test"}
+        _, r, _ = simulate_request(request("Charlie", CANCER),
+                                    environment(), model_fn=traced,
+                                    derivative_consumers=set())
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("prediction", r)
+        self.assertNotIn("governed_derivative", r)
+
+    def test_w_digest_covers_plan(self):
+        _, r, _ = simulate_request(request("Audrey", CANCER), environment())
+        w = r["governed_derivative"]
+        forged = json.loads(json.dumps(w))
+        forged["consequential_plan"]["assessment"] = "altered"
+        self.assertNotEqual(content_id(forged), w["value_id"])
+
+    def test_unknown_tissue_fails(self):
+        status, r, _ = simulate_request(request("Audrey", "other"),
+                                        environment())
+        self.assertEqual(status, 400)
+        self.assertNotIn("prediction", r)
+
+    def test_missing_or_invalid_context_fails(self):
+        q = request("Audrey", CANCER)
+        q["topk"] = -1
+        status, _, _ = simulate_request(q, environment())
+        self.assertEqual(status, 400)
+        q["topk"] = 1
+        q["envelope_id"] = "wrong"
+        status, _, _ = simulate_request(q, environment())
+        self.assertEqual(status, 409)
+
+
+if __name__ == "__main__":
+    unittest.main()
