@@ -68,7 +68,7 @@ class GovernedMode1B(unittest.TestCase):
         self.assertTrue(r["released"])
 
     def test_charlie_has_no_derivative_release(self):
-        _, r, _ = simulate_request(request("Charlie", CANCER), environment())
+        _, r, audits = simulate_request(request("Charlie", CANCER), environment())
         self.assertFalse(r["source_admission"]["allow"])
         self.assertTrue(r["unbind_admission"]["allow"])
         self.assertFalse(r["release_admission"]["allow"])
@@ -78,6 +78,7 @@ class GovernedMode1B(unittest.TestCase):
         self.assertNotIn("governed_derivative", r)
         self.assertNotIn("governed_value_id", r)
         self.assertNotIn("planning_diagnostics", r)
+        self.assertTrue(all("governed_value_id" not in item for item in audits))
 
     def test_denied_unbind_cannot_release_w(self):
         _, r, _ = simulate_request(request("Audrey", CANCER),
