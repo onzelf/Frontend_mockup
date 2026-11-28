@@ -275,10 +275,12 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     # W's content identifier is itself potentially observable metadata:
     # do not disclose it when consume_derivative is DENY.
     response.update({"release_admission": release, "released": release_allowed})
-    events.append({"event_type": "mode1b_mock_derivative_release",
-                   "requester": requester, "allow": release_allowed,
-                   "governed_value_id": w["value_id"], "plan_status": plan["status"],
-                   "model_provider": metrics.get("provider"), "model_status": metrics.get("status")})
+    audit = {"event_type": "mode1b_mock_derivative_release",
+             "requester": requester, "allow": release_allowed,
+             "model_provider": metrics.get("provider"), "model_status": metrics.get("status")}
+    if release_allowed:
+        audit.update({"governed_value_id": w["value_id"], "plan_status": plan["status"]})
+    events.append(audit)
     if release_allowed:
         if content_id(w) != w["value_id"] or release["governed_value_id"] != w["value_id"]:
             raise RuntimeError("governed_value_binding_failed")
