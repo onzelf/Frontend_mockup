@@ -30,11 +30,13 @@ FOLLOW_UPS = (
 )
 DERIVATIVE_NAME = "blurred_image_with_governed_plan"
 
-# Demonstration-only, pre-authored vignettes; they are NOT produced by
-# inspecting the synthetic PNG and cannot support a clinical diagnosis.
-# In a real system the caption and export-to-model would each need their
-# own governed provenance, purpose and admission.
-PREDEFINED_SOURCE_CAPTIONS = {
+# Exactly ONE pre-authored caption per source image fixture. Neither the
+# captions nor the PNGs are clinical observations. A denied source does not
+# cause fabrication of an alternate 'blurred caption': Hal receives the
+# transformation metadata without the unavailable source caption.
+# Sending a real image-derived caption to an external model needs independent
+# institutional authorisation, regardless of the requester's own permissions.
+PREDEFINED_IMAGE_CAPTIONS = {
     MUCUS: (
         "Hypothetical histology caption for the mucus-labelled example: "
         "large extracellular mucin-like areas with scattered glandular or "
@@ -47,15 +49,17 @@ PREDEFINED_SOURCE_CAPTIONS = {
         "this note is not a diagnosis and supplies no classification confidence."
     ),
 }
-LOSSY_W_CAPTION = (
-    "Only a downsampled 7x7 then upsampled 28x28 grayscale pattern is available. "
-    "Fine nuclear and glandular morphology cannot be resolved; no diagnostic "
-    "feature or classifier confidence can be established from this derivative."
-)
-# Explicit independent *mock* entitlement for Hal to receive a source-level
-# caption. Requester source access alone never grants Hal that entitlement.
+# A separate simulated Hal entitlement is required before passing the source
+# caption to any model; the requester's source admission is also necessary here.
 HAL_SOURCE_CAPTION_RIGHTS = {MUCUS, CANCER}
 
+# Facts about the public mock transform, not an alternate description of V/W.
+LOSSY_TRANSFORM_METADATA = {
+    "source_dimensions": [28, 28],
+    "downsampled_dimensions": [7, 7],
+    "output_dimensions": [28, 28],
+    "operation": "average each nonoverlapping 4x4 block; resize with nearest-neighbor",
+}
 
 
 def _png(gray):
@@ -97,7 +101,7 @@ def content_id(value):
     return "sha256:" + sha256(encoded).hexdigest()
 
 
-def _render_plan(codes, source_allowed):
+def _render_plan(codes):
     templates = {
         "request_peer_review": (
             "Determine whether a reviewer has an institutional mandate for this "
@@ -116,16 +120,8 @@ def _render_plan(codes, source_allowed):
             "Record the remaining evidence gap and avoid making an unsupported conclusion."
         ),
     }
-    assessment = (
-        "The source representation is separately authorised. "
-        "The governed derivative can help identify further investigative steps."
-        if source_allowed else
-        "Only a lossy visual derivative is available. "
-        "It cannot establish fine-grained morphology."
-    )
     return {
         "status": "available",
-        "assessment": assessment,
         "next_steps": [{"code": code, "text": templates[code], "requires_fresh_admission": True}
                        for code in codes],
         "advisory_only": True,
@@ -134,26 +130,33 @@ def _render_plan(codes, source_allowed):
 
 
 def _prompt(context):
-    # Input is a predefined, scope-limited text caption, not an image.
-    # Model output is advisory and cannot introduce new institutional rights.
+    # The context contains no protected image pixels. If admission withholds
+    # the source caption, infer only from the transformation and governance
+    # metadata; there is no separate derivative caption to parrot.
     return (
-        "You are Hal, a governed research-planning assistant. The evidence caption "
-        "is a hypothetical synthetic vignette; you have NOT inspected a real image. "
-        "Give one cautious, caption-specific interpretation in your own words and "
-        "identify the uncertainty. Do not diagnose, invent additional observed "
-        "features, name any reviewers or institutions, or claim any authority. "
-        "Also select one or two follow-up codes from permitted follow_ups. "
-        "No other actions can be proposed. "
-        "Copy a 20-160 character contiguous passage VERBATIM from evidence_caption "
-        "as evidence_quote. The interpretation must be one or two plain-text "
-        "sentences under 300 characters, with no participant names, permission "
-        "claims or instructions to perform an action. "
-        "Return only JSON with exactly these fields: "
-        '{"evidence_quote":"literal substring from caption",'
-        '"interpretation":"cautious caption-specific interpretation",'
+        "You are Hal, an advisory research-planning assistant working with a "
+        "synthetic, nonclinical histology fixture. You have NOT inspected an image. "
+        "Write a cautious interpretation in your own words based ONLY on the "
+        "evidence actually supplied and the representation metadata. "
+        "An absent evidence_caption means no image-level observations are available "
+        "to you; do not infer tissue morphology from the requested tissue label. "
+        "If a source caption is present, explain what its observations suggest "
+        "and what information is missing. If only lossy transformation metadata "
+        "is present, infer what evidence limitations follow from that transform. "
+        "Do not diagnose, invent visual findings, name a reviewer or institution, "
+        "or claim an institutional permission or authorised action. "
+        "Choose one or two permitted follow_up codes; these are advisory only. "
+        "Return JSON with exactly: evidence_quote, interpretation, steps. "
+        "If evidence_caption exists, evidence_quote must be a 20-160 character "
+        "verbatim contiguous substring of that caption. If evidence_caption "
+        "is null, evidence_quote MUST be the empty string. "
+        "Interpretation must be one or two sentences of 20-300 characters, "
+        "without participant names, permission claims or action instructions. "
+        'Example output shape: {"evidence_quote":"","interpretation":"...",'
         '"steps":["permitted_code"]}.'
-        "\\nContext:\\n" + json.dumps(context, sort_keys=True)
+        "\nContext:\n" + json.dumps(context, sort_keys=True)
     )
+
 
 def _extract_openai_text(response):
     return "".join(part.get("text", "")
@@ -166,17 +169,18 @@ def _model_steps(context):
     if provider == "mock":
         steps = (["verify_aggregate_consistency", "request_peer_review"]
                  if context["source_authorized"] else
-                 ["request_peer_review", "consult_central_repository"])
-        if context["evidence_representation"] == "source_caption":
-            quote = "large extracellular mucin-like areas with scattered glandular or epithelial fragments are described"
-            interpretation = ("The hypothetical caption describes mucin-like regions and "
-                              "epithelial fragments but provides no classification confidence or clinical context.")
-            if quote not in context["evidence_caption"]:
-                quote = context["evidence_caption"][:90]
+                 ["record_evidence_limitation", "request_peer_review"])
+        caption = context["evidence_caption"]
+        if caption is not None:
+            quote = caption[caption.index(": ") + 2:][:95]
+            interpretation = ("The hypothetical caption mentions described tissue "
+                              "features, but it does not provide clinical context or "
+                              "classifier confidence.")
         else:
-            quote = "Fine nuclear and glandular morphology cannot be resolved"
-            interpretation = ("The lossy derivative cannot support fine morphological "
-                              "interpretation; corroborating evidence would be needed.")
+            quote = ""
+            interpretation = ("The averaging and nearest-neighbor resizing described "
+                              "in the context lose spatial detail; no source-level "
+                              "morphology is available to assess.")
         return {"steps": steps, "evidence_quote": quote,
                 "interpretation": interpretation}, {"provider": provider, "status": "ok"}
     prompt = _prompt(context)
@@ -224,16 +228,19 @@ def _model_steps(context):
 
 
 def _interpretation_is_admissible(parsed, caption):
-    """Conservative *mock-only* structure check, NOT semantic or clinical validation.
+    """Mock-only syntax check, not a semantic or clinical validity guarantee.
 
-    The quote is required to be a literal substring of the independently selected
-    caption. Freeform interpretation may still be false, hence its explicit label.
+    When a caption is absent, a quote is forbidden. An existing caption must be
+    quoted verbatim, so no alternative W caption can be fabricated.
     """
     quote = parsed.get("evidence_quote")
     interpretation = parsed.get("interpretation")
-    if not isinstance(quote, str) or not 20 <= len(quote) <= 160:
+    if not isinstance(quote, str):
         return False
-    if quote not in caption:
+    if caption is None:
+        if quote != "":
+            return False
+    elif not 20 <= len(quote) <= 160 or quote not in caption:
         return False
     if not isinstance(interpretation, str) or not 20 <= len(interpretation) <= 300:
         return False
@@ -262,7 +269,7 @@ def _plan_for(context, model_fn=None):
                 or any(not isinstance(x, str) or x not in allowed for x in steps)
                 or len(set(steps)) != len(steps)):
             raise ValueError("planning_steps_not_permitted")
-        plan = _render_plan(steps, context["source_authorized"])
+        plan = _render_plan(steps)
         if _interpretation_is_admissible(parsed, context["evidence_caption"]):
             plan.update({
                 "interpretation_status": "available",
@@ -342,20 +349,20 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
 
     hal_caption_rights = (HAL_SOURCE_CAPTION_RIGHTS if hal_source_caption_rights is None
                           else set(hal_source_caption_rights))
-    # A *second*, independent mock entitlement is required even when the
-    # requester can view V. Do not construct any source-level caption when V
-    # is denied to the requester or the Hal caption entitlement is absent.
+    # One stable source caption per tissue; no alternative blurred caption.
+    # An inaccessible source caption is withheld rather than paraphrased.
     source_caption_permitted = bool(source_allowed and tissue in hal_caption_rights)
-    evidence_caption = (PREDEFINED_SOURCE_CAPTIONS[tissue]
-                        if source_caption_permitted else LOSSY_W_CAPTION)
+    evidence_caption = (PREDEFINED_IMAGE_CAPTIONS[tissue]
+                        if source_caption_permitted else None)
     evidence_scope = ("source_caption" if source_caption_permitted
-                      else "lossy_derivative_caption")
+                      else "lossy_transform_metadata_only")
     context = {"requester": requester, "requested_tissue": tissue,
                "source_authorized": bool(source_allowed),
                "evidence_representation": evidence_scope,
-               "evidence_quality": "preauthored_synthetic_vignette_not_image_inspection",
                "evidence_caption": evidence_caption,
-               "caption_origin": "predefined_synthetic_test_fixture_not_observed_from_png",
+               "lossy_transform": LOSSY_TRANSFORM_METADATA,
+               "caption_origin": ("predefined_synthetic_test_fixture_not_observed_from_png"
+                                  if evidence_caption is not None else None),
                "objective": "Investigate the requested tissue classification and possible follow-up",
                "follow_ups": list(FOLLOW_UPS)}
     plan, metrics = _plan_for(context, model_fn)
@@ -363,7 +370,9 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     w = {
         "evidence_caption": evidence_caption,
         "caption_scope": evidence_scope,
-        "caption_origin": "predefined_synthetic_test_fixture_not_observed_from_png",
+        "caption_origin": ("predefined_synthetic_test_fixture_not_observed_from_png"
+                           if evidence_caption is not None else None),
+        "lossy_transform": LOSSY_TRANSFORM_METADATA,
         "resource": "pathmnist-derived-representation",
         "requested_tissue": tissue,  # requested by the recipient, not inferred from V
         "derivative_representation": DERIVATIVE_NAME,
