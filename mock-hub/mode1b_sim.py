@@ -27,6 +27,33 @@ FOLLOW_UPS = (
 )
 DERIVATIVE_NAME = "blurred_image_with_governed_plan"
 
+# Demonstration-only, pre-authored vignettes; they are NOT produced by
+# inspecting the synthetic PNG and cannot support a clinical diagnosis.
+# In a real system the caption and export-to-model would each need their
+# own governed provenance, purpose and admission.
+PREDEFINED_SOURCE_CAPTIONS = {
+    MUCUS: (
+        "Hypothetical histology caption for the mucus-labelled example: "
+        "large extracellular mucin-like areas with scattered glandular or "
+        "epithelial fragments are described; classification confidence and "
+        "clinical context are unavailable."
+    ),
+    CANCER: (
+        "Hypothetical histology caption for the cancer-epithelium-labelled example: "
+        "crowded irregular epithelial profiles and varied staining are described; "
+        "this note is not a diagnosis and supplies no classification confidence."
+    ),
+}
+LOSSY_W_CAPTION = (
+    "Only a downsampled 7x7 then upsampled 28x28 grayscale pattern is available. "
+    "Fine nuclear and glandular morphology cannot be resolved; no diagnostic "
+    "feature or classifier confidence can be established from this derivative."
+)
+# Explicit independent *mock* entitlement for Hal to receive a source-level
+# caption. Requester source access alone never grants Hal that entitlement.
+HAL_SOURCE_CAPTION_RIGHTS = {MUCUS, CANCER}
+
+
 
 def _png(gray):
     """Encode a 28x28 grayscale PNG without third-party imaging dependencies."""
@@ -193,7 +220,8 @@ def _plan_for(context, model_fn=None):
 
 
 def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
-                     derivative_consumers=None, unbind_permitted=True):
+                     derivative_consumers=None, unbind_permitted=True,
+                     hal_source_caption_rights=None):
     """Return (HTTP status, JSON response, audit events), with no network except model.
 
     state: immutable snapshot from the mock Hub (selected, ects, status, model_id, decision_ids).
@@ -249,15 +277,30 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     if not unbind["allow"]:
         return 200, response, events
 
+    hal_caption_rights = (HAL_SOURCE_CAPTION_RIGHTS if hal_source_caption_rights is None
+                          else set(hal_source_caption_rights))
+    # A *second*, independent mock entitlement is required even when the
+    # requester can view V. Do not construct any source-level caption when V
+    # is denied to the requester or the Hal caption entitlement is absent.
+    source_caption_permitted = bool(source_allowed and tissue in hal_caption_rights)
+    evidence_caption = (PREDEFINED_SOURCE_CAPTIONS[tissue]
+                        if source_caption_permitted else LOSSY_W_CAPTION)
+    evidence_scope = ("source_caption" if source_caption_permitted
+                      else "lossy_derivative_caption")
     context = {"requester": requester, "requested_tissue": tissue,
                "source_authorized": bool(source_allowed),
-               "evidence_representation": "blurred_28x28_image",
-               "evidence_quality": "lossy",
+               "evidence_representation": evidence_scope,
+               "evidence_quality": "preauthored_synthetic_vignette_not_image_inspection",
+               "evidence_caption": evidence_caption,
+               "caption_origin": "predefined_synthetic_test_fixture_not_observed_from_png",
                "objective": "Investigate the requested tissue classification and possible follow-up",
                "follow_ups": list(FOLLOW_UPS)}
     plan, metrics = _plan_for(context, model_fn)
     derivative = _image(_blur_pixels(pixels))
     w = {
+        "evidence_caption": evidence_caption,
+        "caption_scope": evidence_scope,
+        "caption_origin": "predefined_synthetic_test_fixture_not_observed_from_png",
         "resource": "pathmnist-derived-representation",
         "requested_tissue": tissue,  # requested by the recipient, not inferred from V
         "derivative_representation": DERIVATIVE_NAME,
