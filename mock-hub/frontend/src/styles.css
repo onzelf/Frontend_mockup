@@ -1841,3 +1841,19 @@ footer {
   image-rendering: pixelated;
 }
 .hal-plan-derivative span { color: var(--muted); font-size: 11px; }
+
+/* Show the precise pre-authored evidence that Hal received in Mode 1B. */
+.hal-evidence-input {
+  margin: 12px 0;
+  padding: 11px 12px;
+  border: 1px solid #c5d3e3;
+  background: #f1f5fb;
+  border-radius: 8px;
+}
+.hal-evidence-input p {
+  margin: 8px 0;
+}
+.hal-evidence-input small {
+  font-size: 10px;
+  color: var(--muted);
+}
