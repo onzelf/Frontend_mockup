@@ -157,7 +157,7 @@ class GovernedMode1B(unittest.TestCase):
                 self.assertNotIn("by Bob", recommendation)
                 self.assertNotIn("by Audrey", recommendation)
 
-    def test_predefined_caption_follows_separate_hal_evidence_scope(self):
+    def test_single_caption_per_image_withheld_when_not_admitted(self):
         captures = []
         def inspect(context):
             captures.append(context.copy())
@@ -165,34 +165,36 @@ class GovernedMode1B(unittest.TestCase):
                 "provider": "test", "status": "completed"
             }
 
-        # Independently enabled *mock* Hal source-caption entitlement.
+        # Permitted source request provides the one canonical image caption.
         _, source, _ = simulate_request(
             request("Audrey", MUCUS), environment(), model_fn=inspect)
         self.assertEqual(captures[-1]["evidence_representation"], "source_caption")
         self.assertIn("mucin-like", captures[-1]["evidence_caption"])
         self.assertEqual(source["governed_derivative"]["caption_scope"], "source_caption")
 
-        # Audrey has source access but Hal's independent entitlement is absent.
+        # Without Hal's independent caption right, source requester permission
+        # does not license transmission of the source caption to the model.
         _, limited, _ = simulate_request(
             request("Audrey", MUCUS), environment(), model_fn=inspect,
             hal_source_caption_rights=set())
         self.assertEqual(captures[-1]["evidence_representation"],
-                         "lossy_derivative_caption")
-        self.assertNotIn("mucin-like", captures[-1]["evidence_caption"])
+                         "lossy_transform_metadata_only")
+        self.assertIsNone(captures[-1]["evidence_caption"])
+        self.assertIsNone(limited["governed_derivative"]["evidence_caption"])
         self.assertNotIn("mucin-like", json.dumps(limited))
-        self.assertIn("downsampled", captures[-1]["evidence_caption"])
 
-        # Even an enabled Hal source-caption entitlement does not override
-        # the requester's denial in this mock.
+        # Source denied: no original caption, and no second blurred caption.
         _, denied, _ = simulate_request(
             request("Audrey", CANCER), environment(), model_fn=inspect)
         self.assertEqual(captures[-1]["evidence_representation"],
-                         "lossy_derivative_caption")
+                         "lossy_transform_metadata_only")
+        self.assertIsNone(captures[-1]["evidence_caption"])
+        self.assertEqual(captures[-1]["lossy_transform"]["downsampled_dimensions"], [7, 7])
         self.assertNotIn("crowded irregular epithelial", json.dumps(denied))
         self.assertNotIn("image_b64", json.dumps(captures[-1]))
-        self.assertIn("predefined_synthetic", captures[-1]["caption_origin"])
+        self.assertIsNone(denied["governed_derivative"]["evidence_caption"])
         self.assertEqual(denied["governed_derivative"]["caption_scope"],
-                         "lossy_derivative_caption")
+                         "lossy_transform_metadata_only")
 
     def test_model_caption_interpretation_is_visible_and_binds_to_w(self):
         def interpreted(context):
@@ -232,9 +234,10 @@ class GovernedMode1B(unittest.TestCase):
         self.assertNotIn("Execute immediately", json.dumps(r))
         self.assertEqual(plan["next_steps"][0]["code"], "request_peer_review")
 
-    def test_quote_must_match_only_the_caption_hal_received(self):
+    def test_denied_source_cannot_be_quoted_in_model_prose(self):
         def inject_hidden_source(context):
-            assert context["evidence_representation"] == "lossy_derivative_caption"
+            assert context["evidence_caption"] is None
+            assert context["evidence_representation"] == "lossy_transform_metadata_only"
             return {
                 "steps": ["record_evidence_limitation"],
                 "evidence_quote": "crowded irregular epithelial profiles and varied staining",
@@ -246,6 +249,24 @@ class GovernedMode1B(unittest.TestCase):
         self.assertEqual(plan["interpretation_status"], "unavailable")
         self.assertNotIn("model_interpretation", plan)
         self.assertNotIn("crowded irregular epithelial", json.dumps(r))
+
+    def test_metadata_only_can_yield_unverified_inference_without_caption(self):
+        def infer_from_transform(context):
+            assert context["evidence_caption"] is None
+            return {
+                "steps": ["record_evidence_limitation"],
+                "evidence_quote": "",
+                "interpretation": (
+                    "Averaging small blocks and resizing cannot restore fine "
+                    "morphology, so this representation is inadequate for detailed analysis."
+                ),
+            }, {"provider": "test", "status": "completed"}
+        _, r, _ = simulate_request(
+            request("Audrey", CANCER), environment(), model_fn=infer_from_transform)
+        plan = r["governed_derivative"]["consequential_plan"]
+        self.assertEqual(plan["interpretation_status"], "available")
+        self.assertEqual(plan["evidence_quote"], "")
+        self.assertNotIn("assessment", plan)
 
     def test_model_failure_is_non_disclosing(self):
         def broken(_):
