@@ -1707,7 +1707,7 @@ function Header({ lastRefresh }) {
         <div className="brand">
           <img className="logo-img" src={logoUrl} alt="OpenHealth logo" />
           <div>
-            <h1>OpenHealth</h1>
+            <h1>OpenHealth — MOCK</h1>
             <div className="brand-subtitle">Governed Federated Computing</div>
           </div>
         </div>
