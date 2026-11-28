@@ -76,6 +76,7 @@ class GovernedMode1B(unittest.TestCase):
         self.assertFalse(r["released"])
         self.assertNotIn("prediction", r)
         self.assertNotIn("governed_derivative", r)
+        self.assertNotIn("governed_value_id", r)
         self.assertNotIn("planning_diagnostics", r)
 
     def test_denied_unbind_cannot_release_w(self):
@@ -93,6 +94,16 @@ class GovernedMode1B(unittest.TestCase):
         self.assertEqual(r["representation"], "source")
         self.assertTrue(r["executed"])
         self.assertNotIn("governed_derivative", r)
+
+    def test_source_survives_separate_derivative_release_denial(self):
+        _, r, _ = simulate_request(request("Audrey", MUCUS), environment(),
+                                    derivative_consumers=set())
+        self.assertTrue(r["source_admission"]["allow"])
+        self.assertEqual(r["representation"], "source")
+        self.assertTrue(r["executed"])
+        self.assertFalse(r["released"])
+        self.assertNotIn("governed_derivative", r)
+        self.assertNotIn("governed_value_id", r)
 
     def test_source_does_not_depend_on_hal_ect(self):
         _, r, _ = simulate_request(request("Audrey", MUCUS),
