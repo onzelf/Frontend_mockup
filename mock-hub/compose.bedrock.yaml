@@ -3,6 +3,8 @@
 #   docker compose -f compose.yaml -f compose.bedrock.yaml up --build -d
 services:
   mock-hub:
+    # Match the owner of ~/.aws; SSO cache files are often 0600.
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     environment:
       HAL_MODEL_PROVIDER: bedrock
       AWS_PROFILE: ${AWS_PROFILE:-sandbox-18}
