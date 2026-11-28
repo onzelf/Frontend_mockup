@@ -1792,3 +1792,52 @@ footer {
     padding-right: 18px;
   }
 }
+
+
+/* Mode 1B governed advisory, below the request controls. */
+.hal-plan-panel {
+  margin-top: 14px;
+  border: 1px solid #b9ddd8;
+  background: #f6fbfa;
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.hal-plan-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--navy-deep);
+  font-size: 11px;
+  letter-spacing: .035em;
+}
+.hal-plan-heading span {
+  color: #0c6e66;
+  font-size: 9px;
+  font-weight: 800;
+}
+.hal-plan-panel p, .hal-plan-panel li {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.hal-plan-panel ol { padding-left: 19px; margin: 10px 0; }
+.hal-plan-panel li + li { margin-top: 7px; }
+.hal-plan-panel small { color: var(--muted); display: block; font-size: 10px; }
+.hal-plan-assessment { font-weight: 600; }
+.hal-plan-derivative {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid #b9ddd8;
+}
+.hal-plan-derivative img {
+  width: 60px;
+  height: 60px;
+  image-rendering: pixelated;
+}
+.hal-plan-derivative span { color: var(--muted); font-size: 11px; }
