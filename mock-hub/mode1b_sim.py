@@ -162,6 +162,8 @@ def _model_steps(context):
                    "usage": response.get("usage", {})}
         if response.get("stopReason") not in ("end_turn", "stop_sequence"):
             raise RuntimeError("bedrock_incomplete_output")
+        # Normalise the Converse success indicator for cross-provider audit.
+        metrics["status"] = "completed"
     else:
         raise RuntimeError("unknown_model_provider")
     if not output:
