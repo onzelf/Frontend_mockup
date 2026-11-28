@@ -28,3 +28,13 @@ jobs:
           cd mock-hub/frontend
           npm ci
           npm run build
+      - name: Build and start existing two-container mock
+        run: docker compose -f mock-hub/compose.yaml up -d --build
+      - name: Exercise Mode 1B over live dashboard API proxy
+        run: python mock-hub/tests/smoke_mode1b_http.py
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose -f mock-hub/compose.yaml logs --tail=150
+      - name: Stop mock stack
+        if: always()
+        run: docker compose -f mock-hub/compose.yaml down
