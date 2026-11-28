@@ -126,3 +126,100 @@ This removes only the kit's Compose containers and network, not the existing Ope
 ## Distribution check
 
 Extract it into a fresh directory and repeat **Section 2** from that extraction. A successful run must build both images from the extracted sources and display the old dashboard at `http://localhost:8083/` without relying on any preexisting OpenHealth images or files outside the archive.
+
+
+## Mode 1B governed planning simulation (experimental branch)
+
+Branch: \`mode1b-governed-planning-sim\`. **Keep the original two Docker
+containers and existing ICE/BADGE UI tests.** No changes are made to L0,
+AWS or PR #11.
+
+The extended \`POST /mode1b/agent/request\` uses a simulated Gatekeeper
+matrix, a deterministic synthetic V (28x28 pixels), mock Hal inference,
+lossy V→W (7x7 BOX then 28x28 NEAREST), a content-addressed W, an
+independent \`consume_derivative\` admission, and a plan shown under
+the existing LLM-agent request button.
+
+**No recorded PathMNIST images or authentic classifier scores are yet
+bundled**. Images are explicitly tagged \`synthetic_nonclinical\`; replace
+these with properly sourced recorded fixtures before making claims about
+PathMNIST model behaviour. The KYO/ECT, admission IDs and content checks
+are mocked, not cryptographic security guarantees.
+
+### Run the offline governance tests
+
+\`\`\`bash
+git switch mode1b-governed-planning-sim
+python3 -m unittest discover -s mock-hub/tests -v
+cd mock-hub
+docker compose up --build -d
+docker compose ps
+\`\`\`
+
+Open http://localhost:8083 and complete the existing KYO, envelope,
+holder ECT and A+B training simulation. Choose Mode 1B → LLM Agent and
+run Audrey/mucus, Audrey/cancer, Bob/cancer and Bob/mucus.
+Charlie/cancer can be checked through the API (Charlie is intentionally
+not in the normal requester's UI selector).
+
+At the end:
+
+\`\`\`bash
+docker compose down
+\`\`\`
+
+### Model provider selection
+
+By default \`HAL_MODEL_PROVIDER=mock\` produces deterministic *plan-code*
+selections, with no external API. For OpenAI, put this in a local,
+untracked \`mock-hub/.env\` (chmod 600):
+
+\`\`\`dotenv
+HAL_MODEL_PROVIDER=openai
+OPENAI_API_KEY=YOUR_LOCAL_KEY
+OPENAI_MODEL=gpt-5.6-luna
+HAL_MAX_TOKENS=512
+\`\`\`
+
+Start the same Compose services with \`docker compose up --build -d\`.
+Never place the key in frontend source or commit the local .env.
+
+For Bedrock, first authenticate on the host with your existing SSO
+profile, then use the *optional override* which mounts the AWS CLI
+configuration read-only. No additional service is created:
+
+\`\`\`bash
+aws sso login --profile sandbox-18
+HAL_MODEL_PROVIDER=bedrock AWS_PROFILE=sandbox-18 \
+  LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
+  docker compose -f compose.yaml -f compose.bedrock.yaml up --build -d
+\`\`\`
+
+Use the same two compose files to stop the stack. The default Bedrock
+model is \`openai.gpt-oss-120b-1:0\` in \`eu-west-2\`. Set
+\`BEDROCK_MODEL\`/\`AWS_REGION\` if needed.
+
+### Mode 1B contract and limitations
+
+- A source ALLOW can return V unchanged and, **independently**, a governed W.
+- A source DENY can return W only after Unbind ALLOW and consumption ALLOW.
+- Charlie receives neither W nor the planning text under consumption DENY.
+- The *entire* released W includes the limited plan and is content-addressed.
+- A denied W hides its image, text **and content identifier**.
+- Hal never sees V or its source-derived annotations. It receives permitted
+  request and governance metadata and proposes **one or two enumerated steps**.
+  The Hub maps those codes to vetted advisory text.
+- The model response cannot create authority, execute a follow-up, alter
+  Unbind or release decisions, or append unrestricted prose to W.
+- Invalid model output yields \`plan.status=unavailable\`; the already
+  independently authorised lossy image may still be released.
+- A context reset during an external model call aborts that request.
+
+This is a *governance-aware planning scaffold*, not yet a demonstration of
+image-based semantic understanding or a general security proof. It is
+deliberately more restrictive than free-form model generation to preserve
+the non-disclosure invariant.
+
+Run the existing KYO/ECT and dashboard acceptance tests in addition to the
+new unit tests. GitHub Actions contains an optional branch workflow for
+offline tests and a React build; its execution must be verified separately.
