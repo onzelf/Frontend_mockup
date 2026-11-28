@@ -2,7 +2,10 @@
 """Standalone, deterministic frontend API simulator; NOT an OpenHealth security component."""
 import argparse
 import json
+import os
 import re
+import tempfile
+from pathlib import Path
 import threading
 import time
 from datetime import datetime, timezone
@@ -33,9 +36,17 @@ def stamp():
 
 
 class MockState:
-    def __init__(self, run_id):
+    """Durable *simulated* governance context, scoped to one mock run ID.
+
+    The file contains NO real credentials or signed admission evidence.
+    Writes are atomic. An incompatible or corrupt persisted state raises
+    an error instead of silently resetting permissions.
+    """
+
+    def __init__(self, run_id, state_file=None):
         self.lock = threading.RLock()
         self.run_id = run_id
+        self.state_file = Path(state_file) if state_file else None
         self.bind = None
         self.approvals = set()
         self.envelope = None
@@ -47,15 +58,101 @@ class MockState:
         self.events = []
         self.decision_count = 0
         self.bind_count = 0
+        if self.state_file and self.state_file.exists():
+            self.restore()
+
+    def snapshot(self):
+        return {
+            'version': 1,
+            'run_id': self.run_id,
+            'bind': self.bind,
+            'approvals': sorted(self.approvals),
+            'envelope': self.envelope,
+            'selected': self.selected,
+            'ects': sorted(self.ects),
+            'config': self.config,
+            'status': self.status,
+            'start_time': self.start_time,
+            'events': self.events[-500:],
+            'decision_count': self.decision_count,
+            'bind_count': self.bind_count,
+        }
+
+    def persist(self):
+        if self.state_file is None:
+            return
+        destination = self.state_file
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(prefix='.mock-state-', dir=destination.parent)
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                json.dump(self.snapshot(), handle, sort_keys=True, separators=(',', ':'))
+                handle.flush()
+                os.fsync(handle.fileno())
+            # Both Docker users (UID 65534 and host UID with GID 65534) may
+            # reload the state after switching OpenAI/Bedrock providers.
+            os.chmod(tmp, 0o660)
+            os.replace(tmp, destination)
+            tmp = None
+            fd = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            if tmp is not None:
+                os.unlink(tmp)
+
+    def restore(self):
+        try:
+            with self.state_file.open('r', encoding='utf-8') as handle:
+                data = json.load(handle)
+            if data.get('version') != 1 or data.get('run_id') != self.run_id:
+                raise ValueError('incompatible mock state')
+            if data['status'] not in ('waiting', 'running', 'completed', 'stopped'):
+                raise ValueError('invalid mock status')
+            if data['selected'] not in (None, data['envelope']):
+                raise ValueError('envelope mismatch')
+            if not set(data['ects']).issubset(DEFAULT_HOLDERS):
+                raise ValueError('invalid mock holders')
+            if not set(data['approvals']).issubset(HOSPITALS):
+                raise ValueError('invalid mock approvals')
+            for field in ('decision_count', 'bind_count'):
+                if type(data[field]) is not int or data[field] < 0:
+                    raise ValueError('invalid mock counters')
+            if data['status'] in ('running', 'completed'):
+                if not isinstance(data['config'], dict) or not isinstance(data['start_time'], (int, float)):
+                    raise ValueError('missing simulated training evidence')
+            if not isinstance(data['events'], list):
+                raise ValueError('invalid event trail')
+            self.bind = data['bind']
+            self.approvals = set(data['approvals'])
+            self.envelope = data['envelope']
+            self.selected = data['selected']
+            self.ects = set(data['ects'])
+            self.config = data['config']
+            self.status = data['status']
+            self.start_time = data['start_time']
+            self.events = data['events'][-500:]
+            self.decision_count = data['decision_count']
+            self.bind_count = data['bind_count']
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            raise RuntimeError(
+                f'Invalid mock state at {self.state_file}; explicit reset required'
+            ) from exc
+        self.progress()
 
     def event(self, event_type, **fields):
         self.events.append({'timestamp': stamp(), 'event_type': event_type, **fields})
+        self.events = self.events[-500:]
+        self.persist()
 
     def progress(self):
         if self.status != 'running':
             return
         # One simulated training round per second, independent of poll frequency.
-        elapsed = int(time.monotonic() - self.start_time)
+        elapsed = int(time.time() - self.start_time)
         if elapsed >= self.config['rounds']:
             self.status = 'completed'
             self.event('training_completed', run_id=self.run_id)
@@ -65,7 +162,7 @@ class MockState:
             return 0
         if self.status == 'completed':
             return self.config['rounds']
-        return min(self.config['rounds'], int(time.monotonic() - self.start_time))
+        return min(self.config['rounds'], int(time.time() - self.start_time))
 
     def can_start(self):
         return bool(
@@ -201,6 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                 for _ in range(4):
                     s.decision_count += 1
                     ids.append(f'mock-decision-{s.decision_count:04d}')
+                s.persist()
                 snapshot = {
                     'selected': s.selected,
                     'status': s.status,
@@ -313,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.fail(409, 'Training preconditions not met')
                 else:
                     s.status = 'running'
-                    s.start_time = time.monotonic()
+                    s.start_time = time.time()
                     s.event('training_started', run_id=s.run_id)
                     self.json_response(200, {'status': 'running', 'model_run_id': s.model_id()})
                 return
@@ -357,8 +455,9 @@ def main():
     p.add_argument('--host', default='127.0.0.1')
     p.add_argument('--port', type=int, default=18080)
     p.add_argument('--run-id', default=DEFAULT_RUN_ID)
+    p.add_argument('--state-file', default=os.getenv('MOCK_STATE_FILE'))
     args = p.parse_args()
-    Handler.state = MockState(args.run_id)
+    Handler.state = MockState(args.run_id, state_file=args.state_file)
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f'Mock Hub on http://{args.host}:{args.port}, run_id={args.run_id}', flush=True)
     try:
