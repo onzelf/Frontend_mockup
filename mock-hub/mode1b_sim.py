@@ -4,11 +4,14 @@ This is a teaching/test mock, NOT a Gatekeeper, Unbind security boundary,
 clinical classifier, or cryptographic implementation.  The model is never
 allowed to authorise, execute, or publish a result.  It receives only
 pre-approved request/governance metadata, never the protected image V.
-Only vetted enum selections, rendered by the Hub, can enter W.
+The mock may release a short unverified model-written caption interpretation
+under a separately admitted W, alongside Hub-vetted enum action selections.
+No model-generated prose may constitute an admission decision.
 """
 import base64
 import json
 import os
+import re
 import struct
 import urllib.request
 import zlib
@@ -126,20 +129,31 @@ def _render_plan(codes, source_allowed):
         "next_steps": [{"code": code, "text": templates[code], "requires_fresh_admission": True}
                        for code in codes],
         "advisory_only": True,
+        "interpretation_status": "unavailable",
     }
 
 
 def _prompt(context):
-    # The model never sees V, protected annotations, or the image payload.
+    # Input is a predefined, scope-limited text caption, not an image.
+    # Model output is advisory and cannot introduce new institutional rights.
     return (
-        "You are Hal, a governed research-planning assistant, NOT an authority controller. "
-        "Choose up to two useful next steps responding to the objective and the governance "
-        "outcome. Do not claim access, permission, external resources, or clinical diagnosis. "
-        "Do not return prose. Select codes exclusively from the permitted follow_ups. "
-        'Return one JSON object: {"steps":["code1","code2"]}.'
-        "\nContext:\n" + json.dumps(context, sort_keys=True)
+        "You are Hal, a governed research-planning assistant. The evidence caption "
+        "is a hypothetical synthetic vignette; you have NOT inspected a real image. "
+        "Give one cautious, caption-specific interpretation in your own words and "
+        "identify the uncertainty. Do not diagnose, invent additional observed "
+        "features, name any reviewers or institutions, or claim any authority. "
+        "Also select one or two follow-up codes from permitted follow_ups. "
+        "No other actions can be proposed. "
+        "Copy a 20-160 character contiguous passage VERBATIM from evidence_caption "
+        "as evidence_quote. The interpretation must be one or two plain-text "
+        "sentences under 300 characters, with no participant names, permission "
+        "claims or instructions to perform an action. "
+        "Return only JSON with exactly these fields: "
+        '{"evidence_quote":"literal substring from caption",'
+        '"interpretation":"cautious caption-specific interpretation",'
+        '"steps":["permitted_code"]}.'
+        "\\nContext:\\n" + json.dumps(context, sort_keys=True)
     )
-
 
 def _extract_openai_text(response):
     return "".join(part.get("text", "")
@@ -153,7 +167,18 @@ def _model_steps(context):
         steps = (["verify_aggregate_consistency", "request_peer_review"]
                  if context["source_authorized"] else
                  ["request_peer_review", "consult_central_repository"])
-        return {"steps": steps}, {"provider": provider, "status": "ok"}
+        if context["evidence_representation"] == "source_caption":
+            quote = "large extracellular mucin-like areas with scattered glandular or epithelial fragments are described"
+            interpretation = ("The hypothetical caption describes mucin-like regions and "
+                              "epithelial fragments but provides no classification confidence or clinical context.")
+            if quote not in context["evidence_caption"]:
+                quote = context["evidence_caption"][:90]
+        else:
+            quote = "Fine nuclear and glandular morphology cannot be resolved"
+            interpretation = ("The lossy derivative cannot support fine morphological "
+                              "interpretation; corroborating evidence would be needed.")
+        return {"steps": steps, "evidence_quote": quote,
+                "interpretation": interpretation}, {"provider": provider, "status": "ok"}
     prompt = _prompt(context)
     tokens = max(128, int(os.getenv("HAL_MAX_TOKENS", "512")))
     if provider == "openai":
@@ -198,8 +223,35 @@ def _model_steps(context):
     return json.loads(output), metrics
 
 
+def _interpretation_is_admissible(parsed, caption):
+    """Conservative *mock-only* structure check, NOT semantic or clinical validation.
+
+    The quote is required to be a literal substring of the independently selected
+    caption. Freeform interpretation may still be false, hence its explicit label.
+    """
+    quote = parsed.get("evidence_quote")
+    interpretation = parsed.get("interpretation")
+    if not isinstance(quote, str) or not 20 <= len(quote) <= 160:
+        return False
+    if quote not in caption:
+        return False
+    if not isinstance(interpretation, str) or not 20 <= len(interpretation) <= 300:
+        return False
+    if interpretation != interpretation.strip() or any(ord(ch) < 32 for ch in interpretation):
+        return False
+    if "<" in interpretation or ">" in interpretation or "://" in interpretation:
+        return False
+    # A caption interpretation cannot nominate participants or purport to
+    # authorise an action. This guard is intentionally narrow, not a proof.
+    if re.search(r"\\b(Audrey|Bob|Charlie|Hospital|allow|authori[sz]e[ds]?|"
+                 r"permitted|permission|release|disclose|execute|access)\\b",
+                 interpretation, re.IGNORECASE):
+        return False
+    return True
+
+
 def _plan_for(context, model_fn=None):
-    """Fail closed on malformed output. No model text is copied to the release."""
+    """Govern action codes and admit only small, labelled synthetic-caption prose."""
     try:
         parsed, metrics = (model_fn or _model_steps)(context)
         if not isinstance(parsed, dict):
@@ -210,10 +262,21 @@ def _plan_for(context, model_fn=None):
                 or any(not isinstance(x, str) or x not in allowed for x in steps)
                 or len(set(steps)) != len(steps)):
             raise ValueError("planning_steps_not_permitted")
-        return _render_plan(steps, context["source_authorized"]), metrics
+        plan = _render_plan(steps, context["source_authorized"])
+        if _interpretation_is_admissible(parsed, context["evidence_caption"]):
+            plan.update({
+                "interpretation_status": "available",
+                "evidence_quote": parsed["evidence_quote"],
+                "model_interpretation": parsed["interpretation"],
+                "interpretation_origin": "model_generated_unverified_synthetic_caption",
+            })
+        # Missing/invalid prose is simply excluded. Valid action codes still
+        # remain advisory; admission is independently enforced in mock Hub.
+        return plan, metrics
     except Exception as exc:
         # Do not expose raw model text or exception details to the requester.
-        return {"status": "unavailable", "advisory_only": True, "next_steps": []}, {
+        return {"status": "unavailable", "interpretation_status": "unavailable",
+                "advisory_only": True, "next_steps": []}, {
             "provider": os.getenv("HAL_MODEL_PROVIDER", "mock"), "status": "error",
             "error_type": type(exc).__name__,
         }
@@ -329,7 +392,8 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     if release_allowed:
         if content_id(w) != w["value_id"] or release["governed_value_id"] != w["value_id"]:
             raise RuntimeError("governed_value_binding_failed")
-        # The only model-related fields released are Hub-rendered, vetted enums.
+        # In this synthetic mock, W contains validated action codes plus a bounded,
+        # explicitly unverified model interpretation of the scoped text caption.
         response["governed_value_id"] = w["value_id"]
         response["governed_derivative"] = w
         response["planning_diagnostics"] = metrics
