@@ -143,6 +143,8 @@ def _model_steps(context):
         with urllib.request.urlopen(request, timeout=40) as reply:
             response = json.load(reply)
         output = _extract_openai_text(response)
+        if response.get("status") != "completed":
+            raise RuntimeError("openai_incomplete_output")
         metrics = {"provider": "openai", "model": model, "status": response.get("status"),
                    "usage": response.get("usage", {})}
     elif provider == "bedrock":
@@ -270,8 +272,9 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     if release_allowed:
         release.update({"governed_value_id": w["value_id"],
                         "governed_value_binding_result": "verified"})
-    response.update({"release_admission": release, "governed_value_id": w["value_id"],
-                     "released": release_allowed})
+    # W's content identifier is itself potentially observable metadata:
+    # do not disclose it when consume_derivative is DENY.
+    response.update({"release_admission": release, "released": release_allowed})
     events.append({"event_type": "mode1b_mock_derivative_release",
                    "requester": requester, "allow": release_allowed,
                    "governed_value_id": w["value_id"], "plan_status": plan["status"],
@@ -280,6 +283,7 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
         if content_id(w) != w["value_id"] or release["governed_value_id"] != w["value_id"]:
             raise RuntimeError("governed_value_binding_failed")
         # The only model-related fields released are Hub-rendered, vetted enums.
+        response["governed_value_id"] = w["value_id"]
         response["governed_derivative"] = w
         response["planning_diagnostics"] = metrics
         if not source_allowed:
