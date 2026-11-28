@@ -216,6 +216,8 @@ def _model_steps(context):
         metrics = {"provider": "bedrock", "model": model,
                    "stop_reason": response.get("stopReason"),
                    "usage": response.get("usage", {})}
+        if response.get("stopReason") == "max_tokens":
+            raise RuntimeError("bedrock_token_limit")
         if response.get("stopReason") not in ("end_turn", "stop_sequence"):
             raise RuntimeError("bedrock_incomplete_output")
         # Normalise the Converse success indicator for cross-provider audit.
@@ -281,11 +283,19 @@ def _plan_for(context, model_fn=None):
         # remain advisory; admission is independently enforced in mock Hub.
         return plan, metrics
     except Exception as exc:
-        # Do not expose raw model text or exception details to the requester.
+        # Only permit fixed, non-sensitive error codes. Never return arbitrary
+        # exception strings, model responses, prompts or AWS credential details.
+        safe_errors = {
+            "bedrock_token_limit", "bedrock_incomplete_output",
+            "model_returned_no_text", "openai_incomplete_output",
+            "openai_api_key_missing", "unknown_model_provider",
+        }
+        error_code = (str(exc) if type(exc) is RuntimeError
+                      and str(exc) in safe_errors else "unclassified_error")
         return {"status": "unavailable", "interpretation_status": "unavailable",
                 "advisory_only": True, "next_steps": []}, {
             "provider": os.getenv("HAL_MODEL_PROVIDER", "mock"), "status": "error",
-            "error_type": type(exc).__name__,
+            "error_type": type(exc).__name__, "error_code": error_code,
         }
 
 
