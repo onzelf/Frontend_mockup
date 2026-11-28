@@ -10,6 +10,8 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
+from mode1b_sim import simulate_request
+
 DEFAULT_RUN_ID = 'local-pathmnist-ab-001'
 # KYO organizations are separate from registered Flower clients and ECT holders.
 HOSPITALS = ('hospital-a', 'hospital-b')
@@ -285,6 +287,25 @@ class Handler(BaseHTTPRequestHandler):
                     s.start_time = time.monotonic()
                     s.event('training_started', run_id=s.run_id)
                     self.json_response(200, {'status': 'running', 'model_run_id': s.model_id()})
+                return
+            if path == '/mode1b/agent/request':
+                # Snapshot the mock security context. An LLM may propose plans,
+                # but admission, derivation and release remain Hub-owned.
+                # Four IDs are allocated to allow source, Hal, Unbind and consume W.
+                ids = []
+                for _ in range(4):
+                    s.decision_count += 1
+                    ids.append(f'mock-decision-{s.decision_count:04d}')
+                status, result, audits = simulate_request(data, {
+                    'selected': s.selected,
+                    'status': s.status,
+                    'ects': frozenset(s.ects),
+                    'model_id': s.model_id(),
+                    'decision_ids': ids,
+                })
+                for audit in audits:
+                    s.event(**audit)
+                self.json_response(status, result)
                 return
             if path in ('/user/inference', '/mode1b/inference', '/mode1b/agent/request'):
                 actor_field = 'requester' if path.endswith('/agent/request') else 'principal'
