@@ -873,6 +873,10 @@ function UserModePanel({
   // Only render planning text delivered inside an admitted, content-bound W.
   const governedPlan = result?.released === true
     ? result?.governed_derivative?.consequential_plan : null;
+  const governedEvidence = result?.released === true
+    ? result?.governed_derivative : null;
+  const evidenceCaption = governedEvidence?.evidence_caption || null;
+  const evidenceScope = governedEvidence?.caption_scope || null;
   const derivativeImage = result?.released === true
     ? result?.governed_derivative?.derivative_image : null;
   const derivativeImageSrc = derivativeImage?.image_b64
@@ -1051,6 +1055,23 @@ function UserModePanel({
                 <strong>HAL — CONSEQUENTIAL PLAN</strong>
                 <span>GOVERNED ADVISORY</span>
               </div>
+              {evidenceCaption && (
+                <div className="hal-evidence-input" aria-label="Governed evidence caption supplied to Hal">
+                  <div className="hal-plan-heading">
+                    <strong>HAL — EVIDENCE INPUT</strong>
+                    <span>
+                      {evidenceScope === "source_caption"
+                        ? "SOURCE CAPTION"
+                        : "LOSSY DERIVATIVE CAPTION"}
+                    </span>
+                  </div>
+                  <p>{evidenceCaption}</p>
+                  <small>
+                    Predefined synthetic test description, not extracted from the
+                    image. Displayed only after governed W release.
+                  </small>
+                </div>
+              )}
               {governedPlan?.status === "available" ? (
                 <>
                   <p className="hal-plan-assessment">{governedPlan.assessment}</p>
