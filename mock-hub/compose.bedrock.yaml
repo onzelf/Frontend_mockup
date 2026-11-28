@@ -1,16 +1,18 @@
 # Optional override for AWS SSO credentials; reuses the same two containers.
-# Usage: HAL_MODEL_PROVIDER=bedrock AWS_PROFILE=sandbox-18 \
-#   docker compose -f compose.yaml -f compose.bedrock.yaml up --build -d
+# Usage: AWS_PROFILE=sandbox-18 LOCAL_UID="$(id -u)" \
+#   docker compose -f compose.yaml -f compose.bedrock.yaml up -d --force-recreate mock-hub
 services:
   mock-hub:
-    # Host UID reads AWS SSO cache; GID 65534 shares writable mock state.
+    # HOME=/aws means botocore searches /aws/.aws/sso/cache for SSO tokens.
+    # Mount the entire host ~/.aws directory there, including the SSO cache.
+    # Host UID reads owner-only SSO files; GID 65534 shares mock state.
     user: "${LOCAL_UID:-1000}:65534"
     environment:
       HAL_MODEL_PROVIDER: bedrock
       OPENAI_API_KEY: ''  # Not needed in the Bedrock container
       AWS_PROFILE: ${AWS_PROFILE:-sandbox-18}
-      AWS_CONFIG_FILE: /aws/config
-      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      AWS_CONFIG_FILE: /aws/.aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /aws/.aws/credentials
       HOME: /aws
     volumes:
-      - ${HOME}/.aws:/aws:ro
+      - ${HOME}/.aws:/aws/.aws:ro
