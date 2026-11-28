@@ -846,40 +846,38 @@ function UserModePanel({
     result?.requester_release_admission ||
     null;
 
-  const unbindDecision =
-    sourceDecision === "DENY"
-      ? admissionDecision(unbindAdmission)
-      : sourceDecision === "ALLOW"
-      ? "NOT USED"
-      : "AWAITING";
+  const unbindDecision = unbindAdmission
+    ? admissionDecision(unbindAdmission)
+    : sourceDecision === "ALLOW" ? "NOT USED" : "AWAITING";
 
   const governedValueId =
     result?.governed_value_id ||
     prediction?.value_id ||
     null;
 
-  const derivativeState =
-    sourceDecision === "ALLOW"
-      ? "NOT USED"
-      : sourceDecision === "DENY" && governedValueId
-      ? compactIdentifier(governedValueId)
-      : "AWAITING";
+  const derivativeState = governedValueId
+    ? compactIdentifier(governedValueId)
+    : unbindDecision === "DENY" ? "NOT CREATED"
+    : unbindDecision === "NOT USED" ? "NOT USED" : "AWAITING";
 
-  const consumeDecision =
-    sourceDecision === "DENY"
-      ? admissionDecision(consumeAdmission)
-      : sourceDecision === "ALLOW"
-      ? "NOT USED"
-      : "AWAITING";
+  const consumeDecision = consumeAdmission
+    ? admissionDecision(consumeAdmission)
+    : sourceDecision === "ALLOW" ? "NOT USED" : "AWAITING";
 
-  const releaseState =
-    sourceDecision === "ALLOW"
-      ? "NOT USED"
-      : consumeDecision === "ALLOW" && governedValueId
-      ? "RELEASED"
-      : consumeDecision === "DENY" || result?.released === false
-      ? "WITHHELD"
-      : "AWAITING";
+  const releaseState = consumeDecision === "ALLOW" && result?.released === true
+    ? "RELEASED"
+    : consumeDecision === "DENY" || result?.released === false
+    ? "WITHHELD"
+    : consumeDecision === "NOT USED" ? "NOT USED" : "AWAITING";
+
+  // Only render planning text delivered inside an admitted, content-bound W.
+  const governedPlan = result?.released === true
+    ? result?.governed_derivative?.consequential_plan : null;
+  const derivativeImage = result?.released === true
+    ? result?.governed_derivative?.derivative_image : null;
+  const derivativeImageSrc = derivativeImage?.image_b64
+    ? `data:${derivativeImage.mime_type || "image/png"};base64,${derivativeImage.image_b64}`
+    : null;
 
   return (
     <div className="governed-inference">
@@ -1047,6 +1045,35 @@ function UserModePanel({
               ? "RUN HAL BOUNDED INFERENCE"
               : "RUN GOVERNED INFERENCE"}
           </button>
+          {llmAgent && result && (
+            <section className="hal-plan-panel" aria-label="Hal consequential planning">
+              <div className="hal-plan-heading">
+                <strong>HAL — CONSEQUENTIAL PLAN</strong>
+                <span>GOVERNED ADVISORY</span>
+              </div>
+              {governedPlan?.status === "available" ? (
+                <>
+                  <p className="hal-plan-assessment">{governedPlan.assessment}</p>
+                  <ol>
+                    {(governedPlan.next_steps || []).map((step, i) => (
+                      <li key={step.code + i}>{step.text}</li>
+                    ))}
+                  </ol>
+                  <small>Proposals only. Each follow-up requires fresh institutional admission.</small>
+                </>
+              ) : governedPlan?.status === "unavailable" ? (
+                <p>The governed derivative was released, but no validated plan was available.</p>
+              ) : (
+                <p>No consequential plan was released under this governance outcome.</p>
+              )}
+              {derivativeImageSrc && result?.representation === "source" && (
+                <div className="hal-plan-derivative">
+                  <img src={derivativeImageSrc} alt="Simulated governed blurred derivative W" />
+                  <span>Additional governed derivative W, separately admitted from source V.</span>
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
         <div className="user-mode-result-card">
