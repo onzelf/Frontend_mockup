@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+.aws/
+__pycache__/
+*.pyc
