@@ -211,9 +211,11 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
         return {"allow": bool(allow), "reason": reason,
                 "decision_id": next(ids), "mock_only": True}
 
-    active = (state["status"] == "completed" and
-              requester in state["ects"] and "Hal" in state["ects"])
-    source_allowed = active and (requester, tissue) in SOURCE_RIGHTS
+    requester_ready = (state["status"] == "completed"
+                       and requester in state["ects"])
+    # Source admission belongs to the requester: Hal's ECT must not alter it.
+    source_allowed = requester_ready and (requester, tissue) in SOURCE_RIGHTS
+    active = requester_ready and "Hal" in state["ects"]
     source = admission(source_allowed, "mock_source_allow" if source_allowed
                        else "mock_source_denied")
     response = {"requester": requester, "source_admission": source, "executed": False,
