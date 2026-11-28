@@ -140,6 +140,23 @@ class GovernedMode1B(unittest.TestCase):
         self.assertEqual(r["prediction"]["consequential_plan"]["next_steps"][0]["code"],
                          "request_peer_review")
 
+    def test_peer_review_never_invents_authorised_reviewer(self):
+        # A peer-review proposal has no named reviewer until a separate
+        # institutional mandate and admission establish eligibility.
+        def peer_review(_):
+            return {"steps": ["request_peer_review"]}, {"provider": "test", "status": "ok"}
+        for requester, tissue in (("Audrey", MUCUS), ("Audrey", CANCER),
+                                  ("Bob", CANCER), ("Bob", MUCUS)):
+            with self.subTest(requester=requester, tissue=tissue):
+                _, result, _ = simulate_request(
+                    request(requester, tissue), environment(), model_fn=peer_review)
+                plan = result["governed_derivative"]["consequential_plan"]
+                recommendation = plan["next_steps"][0]["text"]
+                self.assertIn("no reviewer, entitlement or review arrangement", recommendation)
+                self.assertIn("separate admission", recommendation)
+                self.assertNotIn("by Bob", recommendation)
+                self.assertNotIn("by Audrey", recommendation)
+
     def test_model_failure_is_non_disclosing(self):
         def broken(_):
             raise RuntimeError("PRIVATE_CONTEXT_WOULD_LEAK")
