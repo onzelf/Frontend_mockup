@@ -1,0 +1,13 @@
+# Optional override for AWS SSO credentials; reuses the same two containers.
+# Usage: HAL_MODEL_PROVIDER=bedrock AWS_PROFILE=sandbox-18 \
+#   docker compose -f compose.yaml -f compose.bedrock.yaml up --build -d
+services:
+  mock-hub:
+    environment:
+      HAL_MODEL_PROVIDER: bedrock
+      AWS_PROFILE: ${AWS_PROFILE:-sandbox-18}
+      AWS_CONFIG_FILE: /aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      HOME: /aws
+    volumes:
+      - ${HOME}/.aws:/aws:ro
