@@ -4,7 +4,10 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    volumes:
+      - mock-hub-state:/app/state
     environment:
+      MOCK_STATE_FILE: /app/state/state.json
       HAL_MODEL_PROVIDER: ${HAL_MODEL_PROVIDER:-mock}
       HAL_MAX_TOKENS: ${HAL_MAX_TOKENS:-512}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5.6-luna}
@@ -30,3 +33,6 @@ services:
 networks:
   mock-ui:
     driver: bridge
+
+volumes:
+  mock-hub-state:
