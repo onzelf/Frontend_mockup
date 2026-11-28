@@ -277,6 +277,28 @@ class GovernedMode1B(unittest.TestCase):
         self.assertEqual(r["prediction"]["consequential_plan"]["status"], "unavailable")
         self.assertNotIn("PRIVATE_CONTEXT_WOULD_LEAK", json.dumps(r))
 
+    def test_safe_runtime_error_classification_without_private_detail(self):
+        from unittest.mock import patch
+
+        for error, expected in (
+            ("bedrock_token_limit", "bedrock_token_limit"),
+            ("bedrock_incomplete_output", "bedrock_incomplete_output"),
+            ("PRIVATE_SECRET_MODEL_ERROR", "unclassified_error"),
+        ):
+            with self.subTest(error=expected):
+                def broken(_):
+                    raise RuntimeError(error)
+                with patch.dict("os.environ", {"HAL_MODEL_PROVIDER": "bedrock"}):
+                    _, result, _ = simulate_request(
+                        request("Audrey", CANCER), environment(), model_fn=broken)
+                diagnostics = result["planning_diagnostics"]
+                self.assertEqual(diagnostics["error_type"], "RuntimeError")
+                self.assertEqual(diagnostics["error_code"], expected)
+                self.assertNotIn("PRIVATE_SECRET", json.dumps(result))
+                self.assertTrue(result["released"])
+                self.assertEqual(result["governed_derivative"]["consequential_plan"]["status"],
+                                 "unavailable")
+
     def test_release_denial_does_not_run_model_output_to_recipient(self):
         calls = []
         def traced(_):
