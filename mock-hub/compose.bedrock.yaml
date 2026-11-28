@@ -9,6 +9,7 @@ services:
     user: "${LOCAL_UID:-1000}:65534"
     environment:
       HAL_MODEL_PROVIDER: bedrock
+      HAL_MAX_TOKENS: ${HAL_BEDROCK_MAX_TOKENS:-1536}
       OPENAI_API_KEY: ''  # Not needed in the Bedrock container
       AWS_PROFILE: ${AWS_PROFILE:-sandbox-18}
       AWS_CONFIG_FILE: /aws/.aws/config
