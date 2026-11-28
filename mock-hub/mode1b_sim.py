@@ -67,12 +67,12 @@ def content_id(value):
     return "sha256:" + sha256(encoded).hexdigest()
 
 
-def _render_plan(codes, requester, source_allowed):
-    peer = "Bob" if requester == "Audrey" else "Audrey"
+def _render_plan(codes, source_allowed):
     templates = {
         "request_peer_review": (
-            f"Seek an independently authorised review by {peer}; "
-            "the requester's permissions cannot be transferred."
+            "Determine whether a reviewer has an institutional mandate for this "
+            "tissue and purpose; no reviewer, entitlement or review arrangement "
+            "is presumed. A separate admission is required before any review."
         ),
         "consult_central_repository": (
             "Investigate whether an authorised central repository holds suitable evidence; "
@@ -183,7 +183,7 @@ def _plan_for(context, model_fn=None):
                 or any(not isinstance(x, str) or x not in allowed for x in steps)
                 or len(set(steps)) != len(steps)):
             raise ValueError("planning_steps_not_permitted")
-        return _render_plan(steps, context["requester"], context["source_authorized"]), metrics
+        return _render_plan(steps, context["source_authorized"]), metrics
     except Exception as exc:
         # Do not expose raw model text or exception details to the requester.
         return {"status": "unavailable", "advisory_only": True, "next_steps": []}, {
