@@ -125,6 +125,35 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path.removeprefix('/api')
         s = self.state
+        if path == '/mode1b/agent/request':
+            # Snapshot under lock, run the external model outside it. This keeps
+            # dashboard polling responsive and prevents model control of admissions.
+            with s.lock:
+                s.progress()
+                ids = []
+                for _ in range(4):
+                    s.decision_count += 1
+                    ids.append(f'mock-decision-{s.decision_count:04d}')
+                snapshot = {
+                    'selected': s.selected,
+                    'status': s.status,
+                    'ects': frozenset(s.ects),
+                    'model_id': s.model_id(),
+                    'decision_ids': ids,
+                }
+            status, result, audits = simulate_request(data, snapshot)
+            with s.lock:
+                # A KYO reset or entitlement change during reasoning invalidates
+                # the pending release. No outdated governed value can escape.
+                if (s.selected != snapshot['selected'] or
+                    frozenset(s.ects) != snapshot['ects'] or
+                    s.model_id() != snapshot['model_id']):
+                    self.fail(409, 'mock_governance_context_changed')
+                    return
+                for audit in audits:
+                    s.event(**audit)
+            self.json_response(status, result)
+            return
         with s.lock:
             s.progress()
             if path == '/administration/boundary':
@@ -288,27 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                     s.event('training_started', run_id=s.run_id)
                     self.json_response(200, {'status': 'running', 'model_run_id': s.model_id()})
                 return
-            if path == '/mode1b/agent/request':
-                # Snapshot the mock security context. An LLM may propose plans,
-                # but admission, derivation and release remain Hub-owned.
-                # Four IDs are allocated to allow source, Hal, Unbind and consume W.
-                ids = []
-                for _ in range(4):
-                    s.decision_count += 1
-                    ids.append(f'mock-decision-{s.decision_count:04d}')
-                status, result, audits = simulate_request(data, {
-                    'selected': s.selected,
-                    'status': s.status,
-                    'ects': frozenset(s.ects),
-                    'model_id': s.model_id(),
-                    'decision_ids': ids,
-                })
-                for audit in audits:
-                    s.event(**audit)
-                self.json_response(status, result)
-                return
-            if path in ('/user/inference', '/mode1b/inference', '/mode1b/agent/request'):
-                actor_field = 'requester' if path.endswith('/agent/request') else 'principal'
+            if path in ('/user/inference', '/mode1b/inference'):
+                actor_field = 'principal'
                 if not self.required(data, (actor_field, 'envelope_id', 'requested_tissue', 'topk')):
                     return
                 actor = data[actor_field]
