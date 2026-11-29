@@ -405,7 +405,11 @@ def reasoner_plan(payload: dict, decision: dict) -> dict:
         "Use the tissue name and any explicitly supplied public metadata as "
         "context for cautious general reasoning; do not invent observed "
         "morphology, clinical findings, diagnoses, model confidence or a reason "
-        "for institutional policy. Explain how the selected representation "
+        "for institutional policy. The source in this PathMNIST demo is a "
+        "28x28 image patch, NOT a full-resolution diagnostic slide; do not "
+        "claim that its release enables grading, invasion assessment, "
+        "definitive diagnosis, or guaranteed diagnostic findings. "
+        "Explain how the selected representation "
         "affects the clinician's possible examination of this kind of tissue. "
         "If blur_image is proposed, explain that W may never be authorized "
         "for release and that fine image detail is lost. "
@@ -423,7 +427,7 @@ def reasoner_plan(payload: dict, decision: dict) -> dict:
         if not isinstance(parsed, dict) or set(parsed) != {"assessment", "next_steps"}:
             raise ValueError("invalid_plan_shape")
         assessment = parsed["assessment"]
-        if not isinstance(assessment, str) or not 30 <= len(assessment.strip()) <= 500:
+        if not isinstance(assessment, str) or not 30 <= len(assessment.strip()) <= 800:
             raise ValueError("invalid_assessment")
         steps = parsed["next_steps"]
         if not isinstance(steps, list) or not 1 <= len(steps) <= 2:
