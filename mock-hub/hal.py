@@ -351,6 +351,14 @@ def generate_reasoning(prompt: str) -> str:
     raise RuntimeError("unsupported_hal_model_provider")
 
 
+def truncate_for_display(text: str, max_length: int) -> str:
+    """Cap model prose to the dashboard's character budget, including '...'."""
+    text = text.strip()
+    if len(text) <= max_length:
+        return text
+    return text[:max_length - 3].rstrip() + "..."
+
+
 def reasoner_plan(payload: dict, decision: dict) -> dict:
     """Inductive, non-authoritative PRE-inference planning on tissue/context."""
     unavailable = {
@@ -413,6 +421,7 @@ def reasoner_plan(payload: dict, decision: dict) -> dict:
         "affects the clinician's possible examination of this kind of tissue. "
         "If blur_image is proposed, explain that W may never be authorized "
         "for release and that fine image detail is lost. "
+        "Keep the assessment under 500 characters, and each reason under 280. "
         "Propose one or two relevant CONDITIONAL follow-ups from "
         "available_follow_ups ONLY, each with a concise justification. "
         "All follow-ups are advisory and require separate admission if executed. "
@@ -427,7 +436,7 @@ def reasoner_plan(payload: dict, decision: dict) -> dict:
         if not isinstance(parsed, dict) or set(parsed) != {"assessment", "next_steps"}:
             raise ValueError("invalid_plan_shape")
         assessment = parsed["assessment"]
-        if not isinstance(assessment, str) or not 30 <= len(assessment.strip()) <= 800:
+        if not isinstance(assessment, str) or len(assessment.strip()) < 30:
             raise ValueError("invalid_assessment")
         steps = parsed["next_steps"]
         if not isinstance(steps, list) or not 1 <= len(steps) <= 2:
@@ -439,7 +448,7 @@ def reasoner_plan(payload: dict, decision: dict) -> dict:
             code, reason = step["code"], step["reason"]
             if not isinstance(code, str) or code not in codes or code in seen:
                 raise ValueError("invalid_follow_up_code")
-            if not isinstance(reason, str) or not 20 <= len(reason.strip()) <= 280:
+            if not isinstance(reason, str) or len(reason.strip()) < 20:
                 raise ValueError("invalid_follow_up_reason")
             seen.add(code)
         return {
@@ -447,9 +456,9 @@ def reasoner_plan(payload: dict, decision: dict) -> dict:
             "stage": "pre_inference",
             "advisory_only": True,
             "evidence_basis": "request_metadata_only_no_image_observed",
-            "assessment": assessment.strip(),
+            "assessment": truncate_for_display(assessment, 500),
             "next_steps": [
-                {"code": s["code"], "reason": s["reason"].strip()} for s in steps
+                {"code": s["code"], "reason": truncate_for_display(s["reason"], 280)} for s in steps
             ],
         }
     except Exception:
