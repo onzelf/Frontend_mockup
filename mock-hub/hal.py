@@ -31,6 +31,15 @@ OPENAI_ENV_FILE = Path(
 )
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-luna")
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
+HAL_MODEL_PROVIDER = os.getenv("HAL_MODEL_PROVIDER", "openai").strip().lower()
+BEDROCK_MODEL = os.getenv("BEDROCK_MODEL", "openai.gpt-oss-120b-1:0")
+BEDROCK_REGION = os.getenv("AWS_REGION", "eu-west-2")
+HAL_MAX_TOKENS = int(os.getenv(
+    "HAL_MAX_TOKENS",
+    "512" if HAL_MODEL_PROVIDER == "bedrock" else "180",
+))
+if HAL_MAX_TOKENS <= 0:
+    raise ValueError("HAL_MAX_TOKENS_must_be_positive")
 
 ALLOWED_REASONING_ACTIONS = {
     "no_transform",
@@ -203,6 +212,39 @@ def extract_openai_text(response: dict) -> str:
     raise RuntimeError("openai_response_has_no_text")
 
 
+def call_bedrock(prompt: str) -> str:
+    """Invoke the same Hal prompt through Bedrock Converse."""
+    try:
+        import boto3
+        from botocore.config import Config
+    except ImportError as exc:
+        raise RuntimeError("bedrock_requires_boto3") from exc
+
+    try:
+        response = boto3.client(
+            "bedrock-runtime",
+            region_name=BEDROCK_REGION,
+            config=Config(connect_timeout=10, read_timeout=120),
+        ).converse(
+            modelId=BEDROCK_MODEL,
+            messages=[{"role": "user", "content": [{"text": prompt}]}],
+            inferenceConfig={"maxTokens": HAL_MAX_TOKENS},
+        )
+    except Exception as exc:
+        # Do not expose SDK exception contents in the HTTP response.
+        raise RuntimeError("bedrock_inference_failed") from exc
+
+    if response.get("stopReason") not in ("end_turn", "stop_sequence"):
+        raise RuntimeError("bedrock_incomplete_generation")
+
+    blocks = response.get("output", {}).get("message", {}).get("content", [])
+    text = "".join(block.get("text", "") for block in blocks
+                   if isinstance(block, dict)).strip()
+    if not text:
+        raise RuntimeError("bedrock_response_has_no_text")
+    return text
+
+
 def decide_with_llm(payload: dict) -> dict:
     available = payload.get("available_actions")
 
@@ -255,34 +297,41 @@ Context:
 {json.dumps(context, sort_keys=True)}
 """.strip()
 
-    request_body = json.dumps({
-        "model": OPENAI_MODEL,
-        "input": prompt,
-        "max_output_tokens": 180,
-    }).encode("utf-8")
+    if HAL_MODEL_PROVIDER == "openai":
+        request_body = json.dumps({
+            "model": OPENAI_MODEL,
+            "input": prompt,
+            "max_output_tokens": HAL_MAX_TOKENS,
+        }).encode("utf-8")
 
-    request = urllib.request.Request(
-        OPENAI_RESPONSES_URL,
-        data=request_body,
-        headers={
-            "Authorization": f"Bearer {load_openai_api_key()}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
+        request = urllib.request.Request(
+            OPENAI_RESPONSES_URL,
+            data=request_body,
+            headers={
+                "Authorization": f"Bearer {load_openai_api_key()}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
 
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            raw_response = json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"openai_http_{exc.code}:{detail[:300]}"
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError("openai_unreachable") from exc
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw_response = json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"openai_http_{exc.code}:{detail[:300]}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError("openai_unreachable") from exc
 
-    text = extract_openai_text(raw_response)
+        text = extract_openai_text(raw_response)
+        model = OPENAI_MODEL
+    elif HAL_MODEL_PROVIDER == "bedrock":
+        text = call_bedrock(prompt)
+        model = BEDROCK_MODEL
+    else:
+        raise RuntimeError("unsupported_hal_model_provider")
 
     try:
         decision = json.loads(text)
@@ -290,7 +339,7 @@ Context:
         return {
             "action": "refuse",
             "rationale": "reasoning_runtime_returned_invalid_json",
-            "model": OPENAI_MODEL,
+            "model": model,
             "fallback": True,
         }
 
@@ -300,14 +349,14 @@ Context:
         return {
             "action": "refuse",
             "rationale": "reasoning_runtime_selected_unavailable_action",
-            "model": OPENAI_MODEL,
+            "model": model,
             "fallback": True,
         }
 
     return {
         "action": action,
         "rationale": str(decision.get("rationale") or "").strip(),
-        "model": OPENAI_MODEL,
+        "model": model,
         "fallback": False,
     }
 
