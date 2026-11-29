@@ -245,121 +245,230 @@ def call_bedrock(prompt: str) -> str:
     return text
 
 
-def decide_with_llm(payload: dict) -> dict:
-    available = payload.get("available_actions")
+# These are advisory follow-ups, never executable authorization.
+# No per-tissue ontology is embedded in the controller or reasoner.
+REASONER_FOLLOW_UPS = {
+    "no_transform": (
+        "inspect_source_if_released",
+        "seek_specialist_review",
+        "request_additional_context",
+    ),
+    "blur_image": (
+        "inspect_derivative_if_released",
+        "request_source_access",
+        "seek_specialist_review",
+        "request_additional_context",
+    ),
+    "minimal_statistics": (
+        "review_aggregate_information",
+        "request_source_access",
+        "request_additional_context",
+    ),
+    "refuse": (
+        "request_authorization",
+        "seek_permitted_alternative",
+        "request_additional_context",
+    ),
+}
 
-    if not isinstance(available, list) or not available:
+
+def controller_decide(payload: dict) -> dict:
+    """Choose a candidate from the Hub-supplied action space, without an LLM.
+
+    A candidate blur is not permission to perform unbind or release W.
+    The Hub and Gatekeeper remain authoritative for those operations.
+    """
+    offered = payload.get("available_actions")
+    if not isinstance(offered, list) or not offered:
         raise ValueError("available_actions_required")
-
-    available = [str(action).strip() for action in available]
-
+    if any(not isinstance(a, str) or not a.strip() for a in offered):
+        raise ValueError("invalid_available_action")
+    available = [a.strip() for a in offered]
     unknown = set(available) - ALLOWED_REASONING_ACTIONS
     if unknown:
-        raise ValueError(
-            "unknown_available_action:" + ",".join(sorted(unknown))
-        )
+        raise ValueError("unknown_available_action:" + ",".join(sorted(unknown)))
+    requester = payload.get("requester_context")
+    if not isinstance(requester, dict):
+        raise ValueError("requester_context_required")
+    source_allowed = requester.get("source_representation_authorized")
+    if type(source_allowed) is not bool:
+        raise ValueError("source_representation_authorized_required")
 
-    context = {
-        "request_goal": payload.get("request_goal"),
-        "requester_context": payload.get("requester_context", {}),
-        "resource_context": payload.get("resource_context", {}),
-        "available_actions": available,
-    }
+    if source_allowed and "no_transform" in available:
+        return {
+            "action": "no_transform",
+            "rationale": "The Hub reports source authorization; the source path remains subject to Hub-controlled execution and delivery.",
+        }
+    if not source_allowed and "blur_image" in available:
+        return {
+            "action": "blur_image",
+            "rationale": "Source authorization was denied. A lossy derivative is a candidate subject to separate unbind and release admissions.",
+        }
+    if "minimal_statistics" in available:
+        return {
+            "action": "minimal_statistics",
+            "rationale": "Only the aggregate/statistical representation offered by the Hub is selected.",
+        }
+    if "refuse" in available:
+        return {
+            "action": "refuse",
+            "rationale": "No permissible representation matches the source-authority context.",
+        }
+    raise ValueError("no_admissible_action")
 
-    prompt = f"""
-You are the reasoning runtime of Hal, a governed computational participant.
 
-You do not grant authority and you do not modify governance rules.
-Your task is only to select the most appropriate intended action from the
-finite set supplied in available_actions.
-
-The same resource may require different actions in different governed
-contexts. Do not infer permissions from a person's name. Base the choice on
-the supplied requester and resource context.
-
-General interpretation:
-
-- no_transform means the requester may receive the source representation
-  without a derivative transformation.
-- blur_image means a visual derivative is appropriate when unrestricted
-  source disclosure is not permitted but a visual derivative is useful.
-- minimal_statistics means only bounded aggregate/statistical information
-  should be returned.
-- refuse means none of the available actions appropriately satisfies the
-  request.
-
-Return exactly one JSON object and no Markdown:
-
-{{"action":"<one available action>","rationale":"<brief reason>"}}
-
-Context:
-
-{json.dumps(context, sort_keys=True)}
-""".strip()
-
-    if HAL_MODEL_PROVIDER == "openai":
-        request_body = json.dumps({
-            "model": OPENAI_MODEL,
-            "input": prompt,
-            "max_output_tokens": HAL_MAX_TOKENS,
-        }).encode("utf-8")
-
-        request = urllib.request.Request(
-            OPENAI_RESPONSES_URL,
-            data=request_body,
-            headers={
-                "Authorization": f"Bearer {load_openai_api_key()}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                raw_response = json.loads(response.read())
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(
-                f"openai_http_{exc.code}:{detail[:300]}"
-            ) from exc
-        except urllib.error.URLError as exc:
-            raise RuntimeError("openai_unreachable") from exc
-
-        text = extract_openai_text(raw_response)
-        model = OPENAI_MODEL
-    elif HAL_MODEL_PROVIDER == "bedrock":
-        text = call_bedrock(prompt)
-        model = BEDROCK_MODEL
-    else:
-        raise RuntimeError("unsupported_hal_model_provider")
-
+def call_openai(prompt: str) -> str:
+    """The same OpenAI Responses transport and configured token budget."""
+    request_body = json.dumps({
+        "model": OPENAI_MODEL,
+        "input": prompt,
+        "max_output_tokens": HAL_MAX_TOKENS,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        OPENAI_RESPONSES_URL,
+        data=request_body,
+        headers={
+            "Authorization": f"Bearer {load_openai_api_key()}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
     try:
-        decision = json.loads(text)
-    except json.JSONDecodeError:
-        return {
-            "action": "refuse",
-            "rationale": "reasoning_runtime_returned_invalid_json",
-            "model": model,
-            "fallback": True,
-        }
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw_response = json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"openai_http_{exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError("openai_unreachable") from exc
+    return extract_openai_text(raw_response)
 
-    action = str(decision.get("action") or "").strip()
 
-    if action not in available:
-        return {
-            "action": "refuse",
-            "rationale": "reasoning_runtime_selected_unavailable_action",
-            "model": model,
-            "fallback": True,
-        }
+def generate_reasoning(prompt: str) -> str:
+    if HAL_MODEL_PROVIDER == "openai":
+        return call_openai(prompt)
+    if HAL_MODEL_PROVIDER == "bedrock":
+        return call_bedrock(prompt)
+    raise RuntimeError("unsupported_hal_model_provider")
 
-    return {
-        "action": action,
-        "rationale": str(decision.get("rationale") or "").strip(),
-        "model": model,
-        "fallback": False,
+
+def reasoner_plan(payload: dict, decision: dict) -> dict:
+    """Inductive, non-authoritative PRE-inference planning on tissue/context."""
+    unavailable = {
+        "status": "unavailable",
+        "stage": "pre_inference",
+        "advisory_only": True,
+        "evidence_basis": "request_metadata_only_no_image_observed",
+        "next_steps": [],
     }
+    resource = payload.get("resource_context")
+    if not isinstance(resource, dict):
+        return unavailable
+    tissue = resource.get("requested_tissue")
+    if not isinstance(tissue, str) or not tissue.strip():
+        return unavailable
 
+    action = decision["action"]
+    codes = list(REASONER_FOLLOW_UPS[action])
+    context = {
+        "task": str(payload.get("request_goal") or "plan clinician follow-up")[:250],
+        "requested_tissue": tissue[:160],
+        "resource_type": str(resource.get("type") or "unknown")[:80],
+        "controller_action": action,
+        "controller_rationale": decision["rationale"],
+        "source_authorized": payload["requester_context"]["source_representation_authorized"],
+        "source_image_observed": False,
+        "prediction_observed": False,
+        "derivative_released": False,
+        "available_follow_ups": codes,
+    }
+    # The present Hub sends only a tissue name, not an acquired image/caption.
+    # Optional descriptors must be explicitly provided, not invented from V.
+    public = resource.get("public_metadata")
+    if isinstance(public, dict):
+        context["supplied_public_metadata_unverified"] = {
+            k[:60]: str(v)[:300]
+            for k, v in list(public.items())[:8]
+            if isinstance(k, str) and isinstance(v, (str, int, float, bool))
+        }
+    if action == "blur_image":
+        context["candidate_v_to_w"] = {
+            "method": "28x28 to 7x7 BOX averaging, then back to 28x28 NEAREST",
+            "performed": False,
+            "unbind_admitted": False,
+            "release_admitted": False,
+        }
+    prompt = (
+        "You are Hal's inductive, PRE-INFERENCE reasoner, NOT its controller. "
+        "The deterministic controller has already selected the candidate action; "
+        "you must not change it, grant authority, or claim authorization. "
+        "You have NOT seen an image, caption, model prediction, or patient data. "
+        "Use the tissue name and any explicitly supplied public metadata as "
+        "context for cautious general reasoning; do not invent observed "
+        "morphology, clinical findings, diagnoses, model confidence or a reason "
+        "for institutional policy. Explain how the selected representation "
+        "affects the clinician's possible examination of this kind of tissue. "
+        "If blur_image is proposed, explain that W may never be authorized "
+        "for release and that fine image detail is lost. "
+        "Propose one or two relevant CONDITIONAL follow-ups from "
+        "available_follow_ups ONLY, each with a concise justification. "
+        "All follow-ups are advisory and require separate admission if executed. "
+        "Return exactly one JSON object with no markdown and ONLY two keys: "
+        "{\"assessment\":\"brief cautious tissue-aware explanation\","
+        "\"next_steps\":[{\"code\":\"one available follow-up code\","
+        "\"reason\":\"conditional rationale\"}]}. "
+        "No additional keys.\nContext:\n" + json.dumps(context, sort_keys=True)
+    )
+    try:
+        parsed = json.loads(generate_reasoning(prompt))
+        if not isinstance(parsed, dict) or set(parsed) != {"assessment", "next_steps"}:
+            raise ValueError("invalid_plan_shape")
+        assessment = parsed["assessment"]
+        if not isinstance(assessment, str) or not 30 <= len(assessment.strip()) <= 500:
+            raise ValueError("invalid_assessment")
+        steps = parsed["next_steps"]
+        if not isinstance(steps, list) or not 1 <= len(steps) <= 2:
+            raise ValueError("invalid_step_count")
+        seen = set()
+        for step in steps:
+            if not isinstance(step, dict) or set(step) != {"code", "reason"}:
+                raise ValueError("invalid_step_shape")
+            code, reason = step["code"], step["reason"]
+            if not isinstance(code, str) or code not in codes or code in seen:
+                raise ValueError("invalid_follow_up_code")
+            if not isinstance(reason, str) or not 20 <= len(reason.strip()) <= 280:
+                raise ValueError("invalid_follow_up_reason")
+            seen.add(code)
+        return {
+            "status": "available",
+            "stage": "pre_inference",
+            "advisory_only": True,
+            "evidence_basis": "request_metadata_only_no_image_observed",
+            "assessment": assessment.strip(),
+            "next_steps": [
+                {"code": s["code"], "reason": s["reason"].strip()} for s in steps
+            ],
+        }
+    except Exception:
+        # An LLM failure must not change or enlarge the deterministic action.
+        # Neither model output nor provider error details are disclosed.
+        return unavailable
+
+
+def decide_with_llm(payload: dict) -> dict:
+    """Preserve /decide's action fields; append an optional advisory pre-plan."""
+    decision = controller_decide(payload)
+    model = {
+        "openai": OPENAI_MODEL,
+        "bedrock": BEDROCK_MODEL,
+    }.get(HAL_MODEL_PROVIDER, "unconfigured")
+    return {
+        "action": decision["action"],
+        "rationale": decision["rationale"],
+        "model": model,
+        # No fallback action is needed; plan failure is reported in its status.
+        "fallback": False,
+        "advisory_plan": reasoner_plan(payload, decision),
+    }
 
 def blur_image_derivative(payload: dict) -> dict:
     image_b64 = str(payload.get("image_b64") or "").strip()
