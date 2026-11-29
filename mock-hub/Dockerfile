@@ -1,4 +1,15 @@
-FROM python:3.12-slim
+# Standalone Hal target. Build with: docker compose -f compose.hal.yaml build
+FROM python:3.12-slim AS hal
+
+WORKDIR /app
+RUN pip install --no-cache-dir 'boto3>=1.35.0' cryptography pillow
+COPY hal.py /app/hal.py
+EXPOSE 8088
+
+CMD ["python", "-u", "/app/hal.py"]
+
+# Keep the original mock-hub image as the default Dockerfile target.
+FROM python:3.12-slim AS mock-hub
 
 WORKDIR /app
 COPY mock_hub.py mode1b_sim.py /app/
