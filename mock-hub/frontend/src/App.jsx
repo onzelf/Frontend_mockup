@@ -870,6 +870,10 @@ function UserModePanel({
     ? "WITHHELD"
     : consumeDecision === "NOT USED" ? "NOT USED" : "AWAITING";
 
+  // Pre-inference Hal advice is not an admitted derivative W.
+  const halControllerDecision = llmAgent ? result?.agent_decision || null : null;
+  const halPrePlan = halControllerDecision?.advisory_plan || null;
+
   // Only render planning text delivered inside an admitted, content-bound W.
   const governedPlan = result?.released === true
     ? result?.governed_derivative?.consequential_plan : null;
@@ -951,6 +955,19 @@ function UserModePanel({
           </div>
         </div>
       ) : null}
+
+      {llmAgent && (
+        <div
+          className="mode1b-principle"
+          role="note"
+          style={{ textAlign: "center", padding: "1rem", marginBottom: "1rem", border: "1px solid currentColor", borderRadius: "8px" }}
+        >
+          <strong>Separating Inductive Intelligence from Institutional Authority</strong>
+          <p style={{ margin: "0.4rem 0 0", fontSize: "0.9rem" }}>
+            The reasoner proposes. The controller constrains. Institutional governance authorizes.
+          </p>
+        </div>
+      )}
 
       <div className="user-mode-layout">
         <div className="workspace-controls">
@@ -1050,10 +1067,49 @@ function UserModePanel({
               ? "RUN HAL BOUNDED INFERENCE"
               : "RUN GOVERNED INFERENCE"}
           </button>
+          {llmAgent && halControllerDecision && (
+            <section className="hal-plan-panel" aria-label="Hal controller and pre-inference reasoner">
+              <div className="hal-plan-heading">
+                <strong>HAL — CONTROLLER / REASONER</strong>
+                <span>PRE-INFERENCE · ADVISORY ONLY</span>
+              </div>
+              <p><strong>Controller:</strong> {halControllerDecision.action || "—"}</p>
+              {halControllerDecision.rationale && (
+                <p>{halControllerDecision.rationale}</p>
+              )}
+              {halPrePlan?.status === "available" ? (
+                <div className="hal-model-interpretation">
+                  <div className="hal-plan-heading">
+                    <strong>HAL — CONTEXTUAL PRE-PLAN</strong>
+                    <span>{halControllerDecision.model || "MODEL"} · UNVERIFIED</span>
+                  </div>
+                  <p>{halPrePlan.assessment}</p>
+                  <ol>
+                    {(halPrePlan.next_steps || []).map((step, i) => (
+                      <li key={step.code + "-" + i}>
+                        <strong>{step.code.replaceAll("_", " ")}:</strong> {step.reason}
+                      </li>
+                    ))}
+                  </ol>
+                  <small>
+                    Based on the requested tissue and metadata, not image inspection or
+                    clinical findings. Follow-ups are proposals, not authorization.
+                    Inference, V→W transformation and release remain independently governed.
+                  </small>
+                </div>
+              ) : (
+                <p className="hal-interpretation-unavailable">
+                  {halPrePlan?.status === "unavailable"
+                    ? "The model supplied no validated pre-plan. The controller decision is unaffected."
+                    : "No live Hal pre-plan is present. This Mock Hub still simulates its Mode 1B response."}
+                </p>
+              )}
+            </section>
+          )}
           {llmAgent && result && (
             <section className="hal-plan-panel" aria-label="Hal consequential planning">
               <div className="hal-plan-heading">
-                <strong>HAL — CONSEQUENTIAL PLAN</strong>
+                <strong>MOCK — SYNTHETIC CONSEQUENTIAL PLAN</strong>
                 <span>GOVERNED ADVISORY</span>
               </div>
               {evidenceCaption && (
