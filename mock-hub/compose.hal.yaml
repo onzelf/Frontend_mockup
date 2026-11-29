@@ -1,0 +1,27 @@
+# Standalone Hal /decide runtime only (no mock_hub.py or dashboard).
+# From mock-hub/:
+#   HAL_SSO_CACHE_DIR=/absolute/path/to/writable/cache \
+#     docker compose -f compose.hal.yaml up -d --build
+services:
+  hal:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: hal
+    image: hal-dual-provider
+    container_name: hal-bedrock
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18089:8088"
+    environment:
+      HAL_MODEL_PROVIDER: bedrock
+      HAL_MAX_TOKENS: "${HAL_MAX_TOKENS:-512}"
+      BEDROCK_MODEL: "${BEDROCK_MODEL:-openai.gpt-oss-120b-1:0}"
+      AWS_REGION: "${AWS_REGION:-eu-west-2}"
+      AWS_DEFAULT_REGION: "${AWS_REGION:-eu-west-2}"
+      AWS_PROFILE: "${AWS_PROFILE:-sandbox-18}"
+    volumes:
+      - "${HOME}/.aws:/root/.aws:ro"
+      - "${HAL_SSO_CACHE_DIR:?Set HAL_SSO_CACHE_DIR to a writable copied AWS SSO cache directory}:/root/.aws/sso/cache:rw"
+    tmpfs:
+      - /var/lib/hal/identity:mode=0700
