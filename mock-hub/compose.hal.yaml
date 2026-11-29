@@ -1,7 +1,7 @@
-# Standalone Hal /decide runtime only (no mock_hub.py or dashboard).
-# From mock-hub/:
-#   HAL_SSO_CACHE_DIR=/absolute/path/to/writable/cache \
-#     docker compose -f compose.hal.yaml up -d --build
+# Standalone Bedrock Hal only: does not start mock_hub.py or the dashboard.
+# Uses the host's live AWS SSO cache (no token copies).
+name: hal-bedrock
+
 services:
   hal:
     build:
@@ -11,9 +11,14 @@ services:
     image: hal-dual-provider
     container_name: hal-bedrock
     restart: unless-stopped
+    # Match host ownership so SDK token refresh doesn't create root-owned files.
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     ports:
       - "127.0.0.1:18089:8088"
     environment:
+      HOME: /aws
+      AWS_CONFIG_FILE: /aws/.aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /aws/.aws/credentials
       HAL_MODEL_PROVIDER: bedrock
       HAL_MAX_TOKENS: "${HAL_MAX_TOKENS:-512}"
       BEDROCK_MODEL: "${BEDROCK_MODEL:-openai.gpt-oss-120b-1:0}"
@@ -21,7 +26,7 @@ services:
       AWS_DEFAULT_REGION: "${AWS_REGION:-eu-west-2}"
       AWS_PROFILE: "${AWS_PROFILE:-sandbox-18}"
     volumes:
-      - "${HOME}/.aws:/root/.aws:ro"
-      - "${HAL_SSO_CACHE_DIR:?Set HAL_SSO_CACHE_DIR to a writable copied AWS SSO cache directory}:/root/.aws/sso/cache:rw"
+      - "${HOME}/.aws:/aws/.aws:ro"
+      - "${HOME}/.aws/sso/cache:/aws/.aws/sso/cache:rw"
     tmpfs:
-      - /var/lib/hal/identity:mode=0700
+      - "/var/lib/hal/identity:mode=0700,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000}"
