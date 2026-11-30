@@ -36,14 +36,19 @@ export default function HalStandalone() {
 
   useEffect(() => {
     let live = true;
-    api("/health").then((data) => {
-      if (live) setReady(data.status === "ok" && data.principal === "Hal");
-    }).catch(() => {
-      if (live) setReady(false);
-    }).finally(() => {
-      if (live) setChecking(false);
-    });
-    return () => { live = false; };
+    document.title = "OpenHealth — Hal laboratory";
+    function probeHealth() {
+      api("/health").then((data) => {
+        if (live) setReady(data.status === "ok" && data.principal === "Hal");
+      }).catch(() => {
+        if (live) setReady(false);
+      }).finally(() => {
+        if (live) setChecking(false);
+      });
+    }
+    probeHealth();
+    const timer = window.setInterval(probeHealth, 5000);
+    return () => { live = false; window.clearInterval(timer); };
   }, []);
 
   function pickCase(key) {
