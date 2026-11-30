@@ -394,6 +394,8 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     response["unbind_admission"] = unbind
     events.append({"event_type": "mode1b_mock_unbind_admission", "allow": unbind["allow"]})
     if not unbind["allow"]:
+        if hal_decider is not None:
+            response["agent_decision"].pop("advisory_plan", None)
         return 200, response, events
 
     hal_caption_rights = (HAL_SOURCE_CAPTION_RIGHTS if hal_source_caption_rights is None
@@ -456,6 +458,9 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
     # W's content identifier is itself potentially observable metadata:
     # do not disclose it when consume_derivative is DENY.
     response.update({"release_admission": release, "released": release_allowed})
+    if not release_allowed and hal_decider is not None:
+        # Suppress even metadata-only advisory text on mock consumption denial.
+        response["agent_decision"].pop("advisory_plan", None)
     audit = {"event_type": "mode1b_mock_derivative_release",
              "requester": requester, "allow": release_allowed,
              "model_provider": metrics.get("provider"), "model_status": metrics.get("status")}
