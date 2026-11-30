@@ -293,6 +293,3 @@ non-disclosure using real Gatekeeper evidence (`Test5E` and other
 regressions). Do not equate this local simulation with institutional
 certification.
 
-The December 3 dry run can proceed against Rachel's existing AWS
-baseline. This branch is the independent implementation and testbed
-for a later change, not a deployment replacement.
