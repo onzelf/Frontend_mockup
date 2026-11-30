@@ -1,13 +1,17 @@
-# Live standalone Hal and dashboard — Compose quick reference
+# Original OpenHealth dashboard + real Hal — Compose quick reference
 
-This is a two-service **standalone laboratory**, not the Mock Hub simulator
-and not the institutional AWS OpenHealth deployment.
+This integration reuses the **existing React dashboard on port 8083**.
+There is no separate dashboard on 8084.
 
-- `hal` runs `hal.py` (controller + Bedrock reasoner), localhost **18089**.
-- `hal-dashboard` serves the reused OpenHealth React styling and calls
-  live Hal via the private Compose network, localhost **8084**.
-- `mock_hub.py`, `mode1b_sim.py`, KYO and Gatekeeper are **not involved**.
-- Existing legacy Mock Hub/dashboard Compose remains separate on 8083.
+`compose.hal.yaml` starts:
+- `hal`: real deterministic controller and Bedrock reasoner, localhost 18089.
+- `mock-hub`: original Mock Hub with simulated KYO/ECT/admissions,
+  forwarding Mode 1B decisions and blur execution to real Hal.
+- `mock-frontend`: original OpenHealth dashboard, localhost 8083.
+
+The institutional governance layer and model inference are **simulated**.
+Only the Hal controller/reasoner and Hal's blur service are real. The
+original synthetic consequential plan remains labelled as such.
 
 From `Frontend_mockup/mock-hub`:
 
@@ -16,36 +20,45 @@ git pull --ff-only
 aws sso login --profile sandbox-18
 aws sts get-caller-identity --profile sandbox-18
 
+# The separate legacy simulator also uses 8083; stop it if running.
+docker compose -f compose.yaml stop
+
 LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
   docker compose -f compose.hal.yaml up -d --build
 
+docker compose -f compose.hal.yaml ps
 curl -fsS http://127.0.0.1:18089/health
-curl -fsS http://127.0.0.1:8084/api/health
+curl -fsS http://127.0.0.1:8083/api/experiments/local-pathmnist-ab-001/status
+```
+
+Visit **http://localhost:8083/**. Complete a fresh *mock* KYO
+ceremony, select the envelope, mint Audrey/Bob/Hal mock ECTs and
+complete synthetic A+B training. Then use Mode 1B → LLM Agent
+and test Audrey/mucus, Audrey/cancer, Bob/cancer and Bob/mucus.
+
+After the ceremony, run:
+
+```bash
+python3 -m unittest discover -s tests -v
 python3 tests/smoke_hal_standalone.py
 python3 tests/smoke_hal_dashboard.py
 HAL_TEST_REPEATS=5 python3 tests/smoke_hal_standalone.py
 ```
 
-Open http://localhost:8084/ to select the four institutional
-**counterfactual fixtures** and view live `agent_decision` and
-`advisory_plan`. Source authorization in this view is an **input to
-Hal**, not an actual signed admission. No image is inferred from or released
-by the dashboard.
-
-**Start** (after first build):
+**Start:**
 
 ```bash
 LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
   docker compose -f compose.hal.yaml up -d
 ```
 
-**Stop**:
+**Stop:**
 
 ```bash
 docker compose -f compose.hal.yaml stop
 ```
 
-**Rebuild after source updates**:
+**Rebuild:**
 
 ```bash
 git pull --ff-only
@@ -53,29 +66,12 @@ LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)" \
   docker compose -f compose.hal.yaml up -d --build
 ```
 
-**Inspect**:
+`compose.hal.yaml` uses project name `hal-bedrock`. Do not use
+`--remove-orphans` or run a second container named `hal-bedrock`.
+The live host SSO cache is mounted read/write, with other AWS files
+read-only. There is no copied cache. Bedrock defaults to
+`openai.gpt-oss-120b-1:0`, `eu-west-2`, and 1536 output tokens.
+If credentials expire, renew with `aws sso login --profile sandbox-18`.
 
-```bash
-docker compose -f compose.hal.yaml ps
-docker compose -f compose.hal.yaml logs --tail=100 hal hal-dashboard
-```
-
-The Compose project name is defined as `hal-bedrock`. **Do not use**
-`-p` with another project name or `docker run --name hal-bedrock`.
-The live host `~/.aws/sso/cache` is writable inside the container,
-and the remainder of `~/.aws` is mounted read-only. Hal runs as the
-host UID/GID supplied above so it does not create root-owned cache files.
-There is no second cache, `mktemp`, `cp -a`, or
-`HAL_SSO_CACHE_DIR`. On SSO expiration, repeat
-`aws sso login --profile sandbox-18` on the host.
-
-The Bedrock model defaults to `openai.gpt-oss-120b-1:0` in
-`eu-west-2`, and the output-token budget defaults to **1536**.
-Previous 512-token experiments had intermittent incomplete generations.
-This does not guarantee reliability at 1536; repeat the matrix.
-
-The Hal identity resides on a temporary volume and changes on container
-recreation. That is appropriate only for local, standalone testing.
-
-For architecture, test semantics, historical observations, limitations and
-the future AWS handoff, see the repository root `README.md`.
+For architecture, API and release semantics, repeatability evidence,
+limitations and the future AWS port, see the root `README.md`.
