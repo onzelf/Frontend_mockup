@@ -15,7 +15,9 @@ export default function HalDecisionPanel({ decision, standalone = false }) {
         <span>PRE-INFERENCE · ADVISORY ONLY</span>
       </div>
       <p><strong>Controller:</strong> {decision.action || "—"}</p>
-      {decision.rationale && <p>{decision.rationale}</p>}
+      {decision.rationale && <p className="hal-decision-summary">{decision.rationale}</p>}
+      <details className="mode1b-disclosure">
+        <summary>Contextual pre-plan <span>{plan?.status === "available" ? "Available · expand" : "Details"}</span></summary>
       {plan?.status === "available" ? (
         <div className="hal-model-interpretation">
           <div className="hal-plan-heading">
@@ -45,6 +47,7 @@ export default function HalDecisionPanel({ decision, standalone = false }) {
               : "No live Hal pre-plan is present. The simulator did not call standalone Hal."}
         </p>
       )}
+      </details>
     </section>
   );
 }
