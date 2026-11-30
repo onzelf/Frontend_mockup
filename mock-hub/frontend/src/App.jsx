@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 
+import HalDecisionPanel from "./HalDecisionPanel.jsx";
 import logoUrl from "../openhealth_logo.avif";
 const RUN_ID = import.meta.env.VITE_RUN_ID || "local-pathmnist-ab-001";
 const APP_VERSION = "v0.3.2-react-vite";
@@ -1068,43 +1069,7 @@ function UserModePanel({
               : "RUN GOVERNED INFERENCE"}
           </button>
           {llmAgent && halControllerDecision && (
-            <section className="hal-plan-panel" aria-label="Hal controller and pre-inference reasoner">
-              <div className="hal-plan-heading">
-                <strong>HAL — CONTROLLER / REASONER</strong>
-                <span>PRE-INFERENCE · ADVISORY ONLY</span>
-              </div>
-              <p><strong>Controller:</strong> {halControllerDecision.action || "—"}</p>
-              {halControllerDecision.rationale && (
-                <p>{halControllerDecision.rationale}</p>
-              )}
-              {halPrePlan?.status === "available" ? (
-                <div className="hal-model-interpretation">
-                  <div className="hal-plan-heading">
-                    <strong>HAL — CONTEXTUAL PRE-PLAN</strong>
-                    <span>{halControllerDecision.model || "MODEL"} · UNVERIFIED</span>
-                  </div>
-                  <p>{halPrePlan.assessment}</p>
-                  <ol>
-                    {(halPrePlan.next_steps || []).map((step, i) => (
-                      <li key={step.code + "-" + i}>
-                        <strong>{step.code.replaceAll("_", " ")}:</strong> {step.reason}
-                      </li>
-                    ))}
-                  </ol>
-                  <small>
-                    Based on the requested tissue and metadata, not image inspection or
-                    clinical findings. Follow-ups are proposals, not authorization.
-                    Inference, V→W transformation and release remain independently governed.
-                  </small>
-                </div>
-              ) : (
-                <p className="hal-interpretation-unavailable">
-                  {halPrePlan?.status === "unavailable"
-                    ? "The model supplied no validated pre-plan. The controller decision is unaffected."
-                    : "No live Hal pre-plan is present. This Mock Hub still simulates its Mode 1B response."}
-                </p>
-              )}
-            </section>
+            <HalDecisionPanel decision={halControllerDecision} />
           )}
           {llmAgent && result && (
             <section className="hal-plan-panel" aria-label="Hal consequential planning">
