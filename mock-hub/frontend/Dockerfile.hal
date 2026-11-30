@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY index.html ./index.html
+RUN sed -i 's/OpenHealth — MOCK (8083)/OpenHealth — Hal Laboratory (8084)/' index.html
 COPY vite.config.js ./vite.config.js
 COPY openhealth_logo.avif ./openhealth_logo.avif
 COPY src ./src
