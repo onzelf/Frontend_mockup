@@ -301,11 +301,14 @@ def _plan_for(context, model_fn=None):
 
 def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
                      derivative_consumers=None, unbind_permitted=True,
-                     hal_source_caption_rights=None):
+                     hal_source_caption_rights=None, hal_decider=None,
+                     hal_blur_fn=None):
     """Return (HTTP status, JSON response, audit events), with no network except model.
 
     state: immutable snapshot from the mock Hub (selected, ects, status, model_id, decision_ids).
     Injecting model_fn enables malicious-output and no-secret tests.
+    Optional hal_decider / hal_blur_fn delegate to the real standalone Hal.
+    The gate and all admissions in this function remain simulated.
     """
     required = ("requester", "envelope_id", "requested_tissue", "topk")
     if any(k not in request for k in required):
@@ -340,6 +343,37 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
         response["agent_decision"]["action"] = "refuse"
         return 200, response, events
 
+    if hal_decider is not None:
+        # Hub constructs the bounded candidate action set from mock source rights.
+        # This request includes NO pixels, protected captions, or predictions.
+        offered = ["no_transform"] if source_allowed else ["blur_image", "refuse"]
+        hal_payload = {
+            "request_goal": "Assist a clinician examining pathology",
+            "requester_context": {
+                "source_representation_authorized": bool(source_allowed),
+            },
+            "resource_context": {
+                "type": "pathology_image", "requested_tissue": tissue,
+            },
+            "available_actions": offered,
+        }
+        decision = hal_decider(hal_payload)
+        if (not isinstance(decision, dict)
+                or decision.get("action") not in offered
+                or not isinstance(decision.get("advisory_plan"), dict)):
+            # Fail closed: invalid Hal response never reaches image/release path.
+            return 502, {"detail": "hal_decision_invalid"}, events
+        response["agent_decision"] = {
+            **decision, "available_actions": list(offered),
+        }
+        events.append({"event_type": "mode1b_real_hal_decision",
+                       "requester": requester, "tissue": tissue,
+                       "selected_action": decision["action"],
+                       "reasoner_status": decision["advisory_plan"].get("status")})
+        if decision["action"] == "refuse":
+            response["executed"] = False
+            return 200, response, events
+
     hal_admission = admission(True, "mock_hal_bounded_inference")
     response["hal_inference"] = {"admission": hal_admission, "executed": True,
                                  "model_run_id": state["model_id"]}
@@ -349,6 +383,11 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
             "requested_tissue": tissue, "sample_image": _image(pixels),
             "fixture_type": "synthetic_nonclinical"},
             "representation": "source", "executed": True})
+    # Live Hal selected no_transform: do not manufacture a W in this path.
+    # Legacy simulator behaviour remains unchanged for its existing tests.
+    if hal_decider is not None and response["agent_decision"]["action"] == "no_transform":
+        return 200, response, events
+
     # Source authority and the separately admitted derivative pathway are independent.
     unbind = admission(bool(unbind_permitted), "mock_unbind_allow" if unbind_permitted
                        else "mock_unbind_denied")
@@ -376,7 +415,22 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
                "objective": "Investigate the requested tissue classification and possible follow-up",
                "follow_ups": list(FOLLOW_UPS)}
     plan, metrics = _plan_for(context, model_fn)
-    derivative = _image(_blur_pixels(pixels))
+    if hal_blur_fn is not None:
+        candidate = hal_blur_fn(_image(pixels)["image_b64"])
+        if (not isinstance(candidate, dict)
+                or candidate.get("mime_type") != "image/png"
+                or candidate.get("width") != 28 or candidate.get("height") != 28):
+            return 502, {"detail": "hal_derivative_invalid"}, events
+        try:
+            decoded = base64.b64decode(candidate["image_b64"], validate=True)
+        except (KeyError, TypeError, ValueError):
+            return 502, {"detail": "hal_derivative_invalid"}, events
+        if (not decoded.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+                or sha256(decoded).hexdigest() != candidate.get("sha256")):
+            return 502, {"detail": "hal_derivative_invalid"}, events
+        derivative = {k: candidate[k] for k in ("mime_type", "image_b64", "width", "height")}
+    else:
+        derivative = _image(_blur_pixels(pixels))
     w = {
         "evidence_caption": evidence_caption,
         "caption_scope": evidence_scope,
