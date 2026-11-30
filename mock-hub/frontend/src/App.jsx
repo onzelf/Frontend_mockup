@@ -957,20 +957,7 @@ function UserModePanel({
         </div>
       ) : null}
 
-      {llmAgent && (
-        <div
-          className="mode1b-principle"
-          role="note"
-          style={{ textAlign: "center", padding: "1rem", marginBottom: "1rem", border: "1px solid currentColor", borderRadius: "8px" }}
-        >
-          <strong>Separating Inductive Intelligence from Institutional Authority</strong>
-          <p style={{ margin: "0.4rem 0 0", fontSize: "0.9rem" }}>
-            The reasoner proposes. The controller constrains. Institutional governance authorizes.
-          </p>
-        </div>
-      )}
-
-      <div className="user-mode-layout">
+      <div className={`user-mode-layout ${llmAgent ? "mode1b-demo-layout" : ""}`}>
         <div className="workspace-controls">
           <p>
             Use the administrator-minted ECT for the selected boundary.
@@ -1072,11 +1059,8 @@ function UserModePanel({
             <HalDecisionPanel decision={halControllerDecision} />
           )}
           {llmAgent && result && (
-            <section className="hal-plan-panel" aria-label="Hal consequential planning">
-              <div className="hal-plan-heading">
-                <strong>MOCK — SYNTHETIC CONSEQUENTIAL PLAN</strong>
-                <span>GOVERNED ADVISORY</span>
-              </div>
+            <details className="hal-plan-panel mode1b-disclosure" aria-label="Mock synthetic consequential planning">
+              <summary>MOCK — SYNTHETIC CONSEQUENTIAL PLAN <span>Governed advisory · expand</span></summary>
               {evidenceCaption && (
                 <div className="hal-evidence-input" aria-label="Governed evidence caption supplied to Hal">
                   <div className="hal-plan-heading">
@@ -1153,11 +1137,11 @@ function UserModePanel({
                   <span>Additional governed derivative W, separately admitted from source V.</span>
                 </div>
               )}
-            </section>
+            </details>
           )}
         </div>
 
-        <div className="user-mode-result-card">
+        <div className={`user-mode-result-card ${llmAgent ? "mode1b-result-card" : ""}`}>
           <div>
             <span className="eyebrow">BOUNDARY</span>
             <strong className="mono">
@@ -1190,55 +1174,31 @@ function UserModePanel({
 
           {llmAgent ? (
             <>
-              <div>
-                <span className="eyebrow">SOURCE DECISION</span>
-                <strong className="mono">
-                  {decisionIdentifier(
-                    result?.source_decision_id,
-                    result?.source_admission
-                  ) || "—"}
-                </strong>
+              <div className="mode1b-decision-tile">
+                <span className="eyebrow">SOURCE V</span>
+                <strong className={`mode1b-decision-state ${sourceDecision.toLowerCase().replace(" ", "-")}`}>{sourceDecision}</strong>
               </div>
-
-              <div>
-                <span className="eyebrow">HAL INFERENCE</span>
-                <strong className="mono">
-                  {sourceDecision === "ALLOW"
-                    ? "NOT USED"
-                    : decisionIdentifier(
-                        result?.hal_inference_decision_id,
-                        result?.hal_decision_id,
-                        result?.hal_admission,
-                        result?.bounded_inference_admission,
-                        result?.hal_inference?.admission
-                      ) || "—"}
-                </strong>
+              <div className="mode1b-decision-tile">
+                <span className="eyebrow">UNBIND V→W</span>
+                <strong className={`mode1b-decision-state ${unbindDecision.toLowerCase().replace(" ", "-")}`}>{unbindDecision}</strong>
               </div>
-
-              <div>
-                <span className="eyebrow">UNBIND DECISION</span>
-                <strong className="mono">
-                  {sourceDecision === "ALLOW"
-                    ? "NOT USED"
-                    : decisionIdentifier(
-                        result?.unbind_decision_id,
-                        result?.unbind_admission
-                      ) || "—"}
-                </strong>
+              <div className="mode1b-decision-tile">
+                <span className="eyebrow">CONSUME W</span>
+                <strong className={`mode1b-decision-state ${consumeDecision.toLowerCase().replace(" ", "-")}`}>{consumeDecision}</strong>
               </div>
-
-              <div>
-                <span className="eyebrow">CONSUME(W) DECISION</span>
-                <strong className="mono">
-                  {sourceDecision === "ALLOW"
-                    ? "NOT USED"
-                    : decisionIdentifier(
-                        result?.consume_decision_id,
-                        result?.release_decision_id,
-                        result?.release_admission
-                      ) || "—"}
-                </strong>
+              <div className="mode1b-decision-tile">
+                <span className="eyebrow">RELEASE W</span>
+                <strong className={`mode1b-decision-state ${releaseState.toLowerCase().replace(" ", "-")}`}>{releaseState}</strong>
               </div>
+              <details className="mode1b-technical-details">
+                <summary>Decision IDs and technical evidence</summary>
+                <dl>
+                  <div><dt>Source decision</dt><dd>{decisionIdentifier(result?.source_decision_id, result?.source_admission) || "—"}</dd></div>
+                  <div><dt>Hal inference</dt><dd>{sourceDecision === "ALLOW" ? "NOT USED" : decisionIdentifier(result?.hal_inference_decision_id, result?.hal_decision_id, result?.hal_admission, result?.bounded_inference_admission, result?.hal_inference?.admission) || "—"}</dd></div>
+                  <div><dt>Unbind decision</dt><dd>{sourceDecision === "ALLOW" ? "NOT USED" : decisionIdentifier(result?.unbind_decision_id, result?.unbind_admission) || "—"}</dd></div>
+                  <div><dt>Consume(W) decision</dt><dd>{sourceDecision === "ALLOW" ? "NOT USED" : decisionIdentifier(result?.consume_decision_id, result?.release_decision_id, result?.release_admission) || "—"}</dd></div>
+                </dl>
+              </details>
             </>
           ) : (
             <>
@@ -1759,11 +1719,17 @@ function TabPanel({
       </section>
 
       <section className={`panel ${activeTab === "model-use" ? "" : "hidden"}`}>
-        <div className="panel-heading">
+        <div className={`panel-heading ${scenarioId === "mode1b" ? "mode1b-demo-heading" : ""}`}>
           <div>
             <span className="eyebrow">PARTICIPANT OPERATION</span>
-            <h3>Model use</h3>
+            <h3>Model use{scenarioId === "mode1b" ? " — Mode 1B" : ""}</h3>
           </div>
+          {scenarioId === "mode1b" && (
+            <div className="mode1b-heading-principle">
+              <strong>Separating Inductive Intelligence from Institutional Authority</strong>
+              <p>The reasoner proposes. The controller constrains. Institutional governance authorizes.</p>
+            </div>
+          )}
         </div>
         {userModePanel}
       </section>
