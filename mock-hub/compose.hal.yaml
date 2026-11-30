@@ -1,4 +1,4 @@
-# Standalone Bedrock Hal only: does not start mock_hub.py or the dashboard.
+# Mode 1B integration: original OpenHealth dashboard + simulated governance + REAL Hal.
 # Uses the host's live AWS SSO cache (no token copies).
 name: hal-bedrock
 
@@ -31,12 +31,32 @@ services:
     tmpfs:
       - "/var/lib/hal/identity:mode=0700,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000}"
 
-  hal-dashboard:
+  mock-hub:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile.hal
+      context: .
+      dockerfile: Dockerfile
+      target: mock-hub
+    environment:
+      MOCK_STATE_FILE: /app/state/state.json
+      HAL_SERVICE_URL: http://hal:8088
+      HAL_MODEL_PROVIDER: mock  # Only the legacy synthetic consequential plan
+    volumes:
+      - mock-hub-state:/app/state
     depends_on:
       - hal
-    ports:
-      - "127.0.0.1:8084:80"
     restart: unless-stopped
+
+  mock-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - mock-hub
+    ports:
+      - "127.0.0.1:8083:80"
+    volumes:
+      - ./nginx-mock.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
+
+volumes:
+  mock-hub-state:
