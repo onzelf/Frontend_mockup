@@ -5,6 +5,8 @@ import json
 import os
 import re
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 import threading
 import time
@@ -14,6 +16,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from mode1b_sim import simulate_request
+
+# Optional bridge to the REAL Hal runtime. All KYO/ECT/admission decisions
+# in this process remain simulated, and are never transmitted as credentials.
+HAL_SERVICE_URL = os.getenv("HAL_SERVICE_URL", "").strip().rstrip("/")
+
+
+def call_real_hal(path, payload):
+    if not HAL_SERVICE_URL:
+        raise RuntimeError("hal_service_not_configured")
+    request = urllib.request.Request(
+        HAL_SERVICE_URL + path,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=180) as response:
+        result = json.load(response)
+    if not isinstance(result, dict):
+        raise ValueError("invalid_hal_response")
+    return result
+
 
 DEFAULT_RUN_ID = 'local-pathmnist-ab-001'
 # KYO organizations are separate from registered Flower clients and ECT holders.
@@ -306,7 +329,21 @@ class Handler(BaseHTTPRequestHandler):
                     'model_id': s.model_id(),
                     'decision_ids': ids,
                 }
-            status, result, audits = simulate_request(data, snapshot)
+            try:
+                if HAL_SERVICE_URL:
+                    status, result, audits = simulate_request(
+                        data, snapshot,
+                        hal_decider=lambda payload: call_real_hal("/decide", payload),
+                        hal_blur_fn=lambda b64: call_real_hal(
+                            "/tools/blur", {"image_b64": b64}
+                        ),
+                    )
+                else:
+                    status, result, audits = simulate_request(data, snapshot)
+            except (urllib.error.URLError, OSError, ValueError, RuntimeError) as exc:
+                # Never expose provider errors, prompts or credentials over HTTP.
+                self.fail(502, "hal_service_unavailable")
+                return
             with s.lock:
                 # A KYO reset or entitlement change during reasoning invalidates
                 # the pending release. No outdated governed value can escape.
