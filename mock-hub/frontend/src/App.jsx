@@ -1174,22 +1174,6 @@ function UserModePanel({
 
           {llmAgent ? (
             <>
-              <div className="mode1b-decision-tile">
-                <span className="eyebrow">SOURCE V</span>
-                <strong className={`mode1b-decision-state ${sourceDecision.toLowerCase().replace(" ", "-")}`}>{sourceDecision}</strong>
-              </div>
-              <div className="mode1b-decision-tile">
-                <span className="eyebrow">UNBIND V→W</span>
-                <strong className={`mode1b-decision-state ${unbindDecision.toLowerCase().replace(" ", "-")}`}>{unbindDecision}</strong>
-              </div>
-              <div className="mode1b-decision-tile">
-                <span className="eyebrow">CONSUME W</span>
-                <strong className={`mode1b-decision-state ${consumeDecision.toLowerCase().replace(" ", "-")}`}>{consumeDecision}</strong>
-              </div>
-              <div className="mode1b-decision-tile">
-                <span className="eyebrow">RELEASE W</span>
-                <strong className={`mode1b-decision-state ${releaseState.toLowerCase().replace(" ", "-")}`}>{releaseState}</strong>
-              </div>
               <details className="mode1b-technical-details">
                 <summary>Decision IDs and technical evidence</summary>
                 <dl>
