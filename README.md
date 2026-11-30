@@ -277,19 +277,4 @@ training, state persistence and prewritten consequential planning.
 The `mock-hub/compose.bedrock.yaml` override is legacy and invokes
 an LLM from the simulated planner, not the new Hal controller/reasoner.
 
-**AWS porting is a separate future PR**, in
-[`onzelf/openhealth-cdi`](https://github.com/onzelf/openhealth-cdi).
-We have not changed Rachel's repository, local Bedrock modifications,
-Docker deployment, IAM roles or live infrastructure.
-
-For the later PR, port the validated `hal.py` into
-`src/vfp-core/agents/hal/hal.py`, add `boto3` and Bedrock
-execution-role configuration, and selectively port
-`HalDecisionPanel.jsx` into the **existing AWS App.jsx**. Preserve
-PR #11's Hub-bounded action space and independently enforced
-source admission, unbind and derivative consumption. Test the
-Hub-to-Hal timeout, DPoP identity continuity, error paths and
-non-disclosure using real Gatekeeper evidence (`Test5E` and other
-regressions). Do not equate this local simulation with institutional
-certification.
 
