@@ -20,7 +20,7 @@ services:
       AWS_CONFIG_FILE: /aws/.aws/config
       AWS_SHARED_CREDENTIALS_FILE: /aws/.aws/credentials
       HAL_MODEL_PROVIDER: bedrock
-      HAL_MAX_TOKENS: "${HAL_MAX_TOKENS:-512}"
+      HAL_MAX_TOKENS: "${HAL_MAX_TOKENS:-1536}"
       BEDROCK_MODEL: "${BEDROCK_MODEL:-openai.gpt-oss-120b-1:0}"
       AWS_REGION: "${AWS_REGION:-eu-west-2}"
       AWS_DEFAULT_REGION: "${AWS_REGION:-eu-west-2}"
@@ -30,3 +30,13 @@ services:
       - "${HOME}/.aws/sso/cache:/aws/.aws/sso/cache:rw"
     tmpfs:
       - "/var/lib/hal/identity:mode=0700,uid=${LOCAL_UID:-1000},gid=${LOCAL_GID:-1000}"
+
+  hal-dashboard:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.hal
+    depends_on:
+      - hal
+    ports:
+      - "127.0.0.1:8084:80"
+    restart: unless-stopped
