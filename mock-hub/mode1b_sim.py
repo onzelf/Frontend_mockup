@@ -425,7 +425,7 @@ def simulate_request(request, state, model_fn=None, source_pixels_fn=None,
             decoded = base64.b64decode(candidate["image_b64"], validate=True)
         except (KeyError, TypeError, ValueError):
             return 502, {"detail": "hal_derivative_invalid"}, events
-        if (not decoded.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+        if (not decoded.startswith(b"\x89PNG\r\n\x1a\n")
                 or sha256(decoded).hexdigest() != candidate.get("sha256")):
             return 502, {"detail": "hal_derivative_invalid"}, events
         derivative = {k: candidate[k] for k in ("mime_type", "image_b64", "width", "height")}
