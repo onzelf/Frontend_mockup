@@ -125,6 +125,7 @@ export default function HalStandalone() {
           <div className="hal-lab-grid">
             <label>Test context
               <select value={caseKey} onChange={(event) => pickCase(event.target.value)}>
+                {caseKey === "custom" && <option value="custom" disabled>Custom tissue / authorization</option>}
                 {TEST_CASES.map((item) => (
                   <option key={item.key} value={item.key}>
                     {item.requester} · {item.tissue.replaceAll("_", " ")} · {item.authorized ? "SOURCE ALLOW" : "SOURCE DENY"}
@@ -133,12 +134,12 @@ export default function HalStandalone() {
               </select>
             </label>
             <label>Tissue
-              <select value={tissue} onChange={(event) => { setTissue(event.target.value); setDecision(null); }}>
+              <select value={tissue} onChange={(event) => { setCaseKey("custom"); setTissue(event.target.value); setDecision(null); }}>
                 {TISSUES.map((item) => <option key={item} value={item}>{item.replaceAll("_", " ")}</option>)}
               </select>
             </label>
             <label>Simulated source authorization
-              <select value={authorized ? "allow" : "deny"} onChange={(event) => { setAuthorized(event.target.value === "allow"); setDecision(null); }}>
+              <select value={authorized ? "allow" : "deny"} onChange={(event) => { setCaseKey("custom"); setAuthorized(event.target.value === "allow"); setDecision(null); }}>
                 <option value="allow">ALLOW · offer no_transform</option>
                 <option value="deny">DENY · offer blur_image / refuse</option>
               </select>
